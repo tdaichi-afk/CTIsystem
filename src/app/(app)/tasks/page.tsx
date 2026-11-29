@@ -6,12 +6,16 @@ import { Badge, Button, Card, Dialog, Field, Input, PageHeader, Select, Table, u
 import { CreateTaskDialog } from "@/components/create-task-dialog";
 import { AI_MODE_LABELS, LEAD_STATUS_LABELS, TASK_STATUS_LABELS } from "@/lib/constants";
 import { cn, formatDateTime } from "@/lib/utils";
-import type { CallTask, OperatorGroup, Script } from "@/lib/types";
+import type { AppUser, CallTask, OperatorGroup, Script } from "@/lib/types";
+import { useTwilio } from "@/components/twilio-provider";
 
 type Stats = Record<string, Record<string, number>>;
 
 export default function TasksPage() {
   const toast = useToast();
+  const { user } = useTwilio();
+  const isAdmin = user.role === "admin";
+  const [users, setUsers] = React.useState<AppUser[]>([]);
   const [tasks, setTasks] = React.useState<CallTask[]>([]);
   const [stats, setStats] = React.useState<Stats>({});
   const [scripts, setScripts] = React.useState<Record<string, string>>({});
@@ -25,13 +29,23 @@ export default function TasksPage() {
     const sb = getBrowserSupabase();
     let q = sb.from("call_tasks").select("*").order("created_at", { ascending: false });
     if (!showArchived) q = q.neq("status", "archived");
-    const [{ data: t }, { data: s }, { data: sc }, { data: g }] = await Promise.all([
+    const [{ data: t }, { data: s }, { data: sc }, { data: g }, { data: u }, { data: mg }] = await Promise.all([
       q,
       sb.rpc("task_lead_stats"),
       sb.from("scripts").select("id,name"),
       sb.from("operator_groups").select("*"),
+      sb.from("users").select("*"),
+      sb.from("operator_group_members").select("group_id").eq("user_id", user.id),
     ]);
-    setTasks((t ?? []) as CallTask[]);
+    // オペレーターは自分に割り振られたタスク（1人用は担当者本人、グループは所属メンバー）のみ。DB の RLS でも同じ制限をかけている
+    const myGroups = new Set(((mg ?? []) as { group_id: string }[]).map((x) => x.group_id));
+    const all = (t ?? []) as CallTask[];
+    setTasks(
+      isAdmin
+        ? all
+        : all.filter((x) => (x.call_mode === "group" ? !!x.operator_group_id && myGroups.has(x.operator_group_id) : x.owner_user_id === user.id)),
+    );
+    setUsers((u ?? []) as AppUser[]);
     const st: Stats = {};
     for (const r of (s ?? []) as { task_id: string; call_status: string; cnt: number }[]) {
       st[r.task_id] ??= {};
@@ -40,7 +54,7 @@ export default function TasksPage() {
     setStats(st);
     setScripts(Object.fromEntries(((sc ?? []) as Script[]).map((x) => [x.id, x.name])));
     setGroups((g ?? []) as OperatorGroup[]);
-  }, [showArchived]);
+  }, [showArchived, isAdmin, user.id]);
 
   React.useEffect(() => {
     void load();
@@ -58,7 +72,7 @@ export default function TasksPage() {
   async function setStatus(t: CallTask, status: CallTask["status"]) {
     if (status === "running") {
       const pending = stats[t.id]?.pending ?? 0;
-      if (pending === 0) return toast("未発信のリードがありません。CSVをアップロードしてください。", "error");
+      if (pending === 0) return toast(isAdmin ? "未発信のリードがありません。CSVをアップロードしてください。" : "未発信のリードがありません。", "error");
     }
     const { error } = await getBrowserSupabase().from("call_tasks").update({ status }).eq("id", t.id);
     if (error) return toast(error.message, "error");
@@ -87,9 +101,14 @@ export default function TasksPage() {
   return (
     <div>
       <PageHeader
-        title="発信タスク＆リスト管理"
-        description="タスクごとに架電モード・回線・同時発信数を設定し、CSVリストを取り込んで発信します。"
+        title={isAdmin ? "発信タスク＆リスト管理" : "発信タスク"}
+        description={
+          isAdmin
+            ? "タスクごとに架電モード・回線・同時発信数を設定し、CSVリストを取り込んで発信します。"
+            : "あなたに割り振られたタスクです。「開始」で発信が始まります。"
+        }
         actions={
+          isAdmin && (
           <>
             <label className="flex items-center gap-1 text-sm text-slate-600">
               <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
@@ -100,6 +119,7 @@ export default function TasksPage() {
               タスクを作成
             </Button>
           </>
+          )
         }
       />
 
@@ -124,13 +144,19 @@ export default function TasksPage() {
               return (
                 <tr key={t.id}>
                   <td>
-                    <button className="font-medium hover:underline" onClick={() => setEditTask(t)}>
-                      {t.name}
-                    </button>
+                    {isAdmin ? (
+                      <button className="font-medium hover:underline" onClick={() => setEditTask(t)}>
+                        {t.name}
+                      </button>
+                    ) : (
+                      <span className="font-medium">{t.name}</span>
+                    )}
                     <div className="text-xs text-slate-500">
                       {t.ai_mode === "ai_hybrid" ? `スクリプト: ${scripts[t.script_id ?? ""] ?? "—"}` : t.enable_live_transcription ? "文字起こしON" : "文字起こしOFF"}
                       {" ・ "}
-                      {t.call_mode === "group" ? `グループ: ${groups.find((g) => g.id === t.operator_group_id)?.name ?? "—"}` : "1人用"}
+                      {t.call_mode === "group"
+                        ? `グループ: ${groups.find((g) => g.id === t.operator_group_id)?.name ?? "—"}`
+                        : `担当: ${users.find((u) => u.id === t.owner_user_id)?.name ?? "—"}`}
                     </div>
                   </td>
                   <td className="text-xs">{AI_MODE_LABELS[t.ai_mode]}</td>
@@ -164,10 +190,12 @@ export default function TasksPage() {
                   </td>
                   <td>
                     <div className="flex justify-end gap-1">
-                      <Button size="sm" variant="outline" onClick={() => setUploadTask(t)} title="CSV取込">
-                        <Upload className="h-3.5 w-3.5" />
-                        CSV
-                      </Button>
+                      {isAdmin && (
+                        <Button size="sm" variant="outline" onClick={() => setUploadTask(t)} title="CSV取込">
+                          <Upload className="h-3.5 w-3.5" />
+                          CSV
+                        </Button>
+                      )}
                       {t.status === "running" ? (
                         <Button size="sm" variant="secondary" onClick={() => setStatus(t, "paused")}>
                           <Pause className="h-3.5 w-3.5" />
@@ -184,15 +212,16 @@ export default function TasksPage() {
                           未接続を再発信
                         </Button>
                       )}
-                      {t.status !== "archived" ? (
-                        <Button size="sm" variant="ghost" onClick={() => setStatus(t, "archived")} title="アーカイブ">
-                          <Archive className="h-3.5 w-3.5" />
-                        </Button>
-                      ) : (
-                        <Button size="sm" variant="ghost" onClick={() => remove(t)} title="削除">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
+                      {isAdmin &&
+                        (t.status !== "archived" ? (
+                          <Button size="sm" variant="ghost" onClick={() => setStatus(t, "archived")} title="アーカイブ">
+                            <Archive className="h-3.5 w-3.5" />
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="ghost" onClick={() => remove(t)} title="削除">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        ))}
                     </div>
                   </td>
                 </tr>
@@ -201,7 +230,7 @@ export default function TasksPage() {
             {tasks.length === 0 && (
               <tr>
                 <td colSpan={7} className="py-10 text-center text-slate-400">
-                  タスクはまだありません。「タスクを作成」から始めましょう。
+                  {isAdmin ? "タスクはまだありません。「タスクを作成」から始めましょう。" : "割り振られたタスクはまだありません。"}
                 </td>
               </tr>
             )}
