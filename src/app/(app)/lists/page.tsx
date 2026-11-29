@@ -1,6 +1,6 @@
 "use client";
 import * as React from "react";
-import { ArrowRightLeft, Shuffle, Trash2, Upload, Users } from "lucide-react";
+import { ArrowRightLeft, DownloadCloud, Pencil, RefreshCw, Shuffle, Trash2, Upload, Users } from "lucide-react";
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { Badge, Button, Card, Dialog, Field, Input, PageHeader, Select, Switch, Table, useToast } from "@/components/ui";
 import { cn, formatDateTime } from "@/lib/utils";
@@ -20,11 +20,38 @@ type Metrics = {
   d15_30: number;
   over_30d: number;
 };
+type SyncRun = {
+  id: string;
+  trigger: "cron" | "manual";
+  started_at: string;
+  finished_at: string | null;
+  sent: number;
+  skipped: number;
+  detail: { list: string; skipped_reason?: string; error?: string; rows: number }[];
+  error: string | null;
+};
+type ListWithService = CallList & { callnexus_service?: string | null; callnexus_list_id?: string | null; callnexus_pulled_at?: string | null };
+/** 「CallNexus反映」の結果（src/lib/callnexus-pull.ts の PullResult と同じ形） */
+type PullResult = {
+  members: {
+    renamed: { from: string; to: string }[];
+    linked: number;
+    created: { name: string; email: string; password: string }[];
+    skipped: { name: string; reason: string }[];
+  };
+  lists: { name: string; created: boolean; total: number; added: number; removed: number; blocked: number; not_target: number }[];
+};
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "—");
 
 export default function ListsPage() {
   const toast = useToast();
-  const [lists, setLists] = React.useState<CallList[]>([]);
+  const [lists, setLists] = React.useState<ListWithService[]>([]);
+  const [lastRun, setLastRun] = React.useState<SyncRun | null>(null);
+  const [pendingSync, setPendingSync] = React.useState(0);
+  const [syncing, setSyncing] = React.useState(false);
+  const [pulling, setPulling] = React.useState(false);
+  const [pullResult, setPullResult] = React.useState<PullResult | null>(null);
+  const [serviceList, setServiceList] = React.useState<ListWithService | null>(null);
   const [stats, setStats] = React.useState<Stats>({});
   const [metrics, setMetrics] = React.useState<Record<string, Metrics>>({});
   const [users, setUsers] = React.useState<AppUser[]>([]);
@@ -33,12 +60,16 @@ export default function ListsPage() {
 
   const load = React.useCallback(async () => {
     const sb = getBrowserSupabase();
-    const [{ data: l }, { data: s }, { data: u }, { data: m }] = await Promise.all([
+    const [{ data: l }, { data: s }, { data: u }, { data: m }, { data: run }, { count: pend }] = await Promise.all([
       sb.from("call_lists").select("*").order("created_at", { ascending: false }),
       sb.rpc("call_list_stats"),
       sb.from("users").select("*").order("created_at"),
       sb.rpc("call_list_metrics"),
+      sb.from("callnexus_sync_runs").select("*").order("started_at", { ascending: false }).limit(1).maybeSingle(),
+      sb.from("call_records").select("id", { count: "exact", head: true }).is("callnexus_synced_at", null).not("ended_at", "is", null),
     ]);
+    setLastRun((run as SyncRun | null) ?? null);
+    setPendingSync(pend ?? 0);
     setMetrics(
       Object.fromEntries(
         ((m ?? []) as (Metrics & { list_id: string })[]).map((r) => [
@@ -47,7 +78,7 @@ export default function ListsPage() {
         ]),
       ),
     );
-    setLists((l ?? []) as CallList[]);
+    setLists((l ?? []) as ListWithService[]);
     const st: Stats = {};
     for (const r of (s ?? []) as { list_id: string; assigned_user_id: string | null; total: number; pending: number }[]) {
       st[r.list_id] ??= {};
@@ -68,6 +99,29 @@ export default function ListsPage() {
     void load();
   }
 
+  async function syncNow() {
+    setSyncing(true);
+    const res = await fetch("/api/callnexus/sync", { method: "POST" });
+    const j = await res.json();
+    setSyncing(false);
+    if (!res.ok) toast(j.error ?? "送信に失敗しました", "error");
+    else toast(`CallNexus へ ${j.sent.toLocaleString()} 件送信しました${j.skipped ? `（サービス名未設定で ${j.skipped} 件保留）` : ""}`, j.skipped ? "info" : "success");
+    void load();
+  }
+
+  async function pullNow() {
+    setPulling(true);
+    try {
+      const res = await fetch("/api/callnexus/pull", { method: "POST" });
+      const j = await res.json().catch(() => ({ error: "反映に失敗しました" }));
+      if (!res.ok) toast(j.error ?? "反映に失敗しました", "error");
+      else setPullResult(j as PullResult);
+    } finally {
+      setPulling(false);
+      void load();
+    }
+  }
+
   const userName = (id: string) => users.find((u) => u.id === id)?.name ?? "（削除済み）";
 
   return (
@@ -82,6 +136,43 @@ export default function ListsPage() {
           </Button>
         }
       />
+
+      <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="text-sm">
+          <div className="font-medium">
+            CallNexus 連携 <span className="ml-1 text-xs font-normal text-slate-500">毎日21時に、その日までの未送信の架電結果を自動で送信します</span>
+          </div>
+          <div className="mt-1 text-xs text-slate-600">
+            未送信 <span className="font-semibold">{pendingSync.toLocaleString()}</span> 件
+            {lastRun ? (
+              <>
+                {" ・ "}最終送信 {formatDateTime(lastRun.started_at)}（{lastRun.trigger === "cron" ? "自動" : "手動"}）{" "}
+                {lastRun.error ? (
+                  <span className="text-rose-600">失敗: {lastRun.error}</span>
+                ) : (
+                  <>
+                    送信 {lastRun.sent.toLocaleString()} 件
+                    {lastRun.skipped > 0 && <span className="text-amber-700">・保留 {lastRun.skipped.toLocaleString()} 件（サービス名未設定）</span>}
+                  </>
+                )}
+              </>
+            ) : (
+              " ・ まだ送信していません"
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={pullNow} disabled={pulling || syncing} title="CallNexus のメンバー名とリストを取り込み、最新の状態にします">
+            <DownloadCloud className={cn("h-3.5 w-3.5", pulling && "animate-pulse")} />
+            {pulling ? "反映中…" : "CallNexus反映"}
+          </Button>
+          <Button size="sm" variant="outline" onClick={syncNow} disabled={syncing || pulling}>
+            <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} />
+            {syncing ? "送信中…" : "今すぐ送信"}
+          </Button>
+        </div>
+      </Card>
+      <PullResultDialog result={pullResult} onClose={() => setPullResult(null)} />
 
       <Card>
         <Table>
@@ -123,7 +214,13 @@ export default function ListsPage() {
                         </Badge>
                       ))}
                     </div>
-                    <div className="mt-1 text-[11px] text-slate-400">{formatDateTime(l.created_at)} 取込</div>
+                    <div className="mt-1 text-[11px] text-slate-400">
+                      {formatDateTime(l.created_at)} 取込 ・ CallNexus サービス:{" "}
+                      <button className="inline-flex items-center gap-0.5 text-slate-600 hover:underline" onClick={() => setServiceList(l)}>
+                        {l.callnexus_service || <span className="text-amber-700">未設定</span>}
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                    </div>
                   </td>
                   <td className="text-right font-medium">{total.toLocaleString()}</td>
                   <td className="text-right">
@@ -180,6 +277,7 @@ export default function ListsPage() {
           setAllocList(l);
         }}
       />
+      <ServiceDialog list={serviceList} onClose={() => setServiceList(null)} onSaved={load} />
       <AllocateDialog list={allocList} stats={allocList ? stats[allocList.id] ?? {} : {}} users={users} onClose={() => setAllocList(null)} onChanged={load} />
     </div>
   );
@@ -579,6 +677,140 @@ function ReassignDialog({
         <Field label="件数">
           <Input type="number" min={1} max={pending} value={count} onChange={(e) => setCount(Number(e.target.value))} />
         </Field>
+      </div>
+    </Dialog>
+  );
+}
+
+function ServiceDialog({ list, onClose, onSaved }: { list: ListWithService | null; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [value, setValue] = React.useState("");
+  React.useEffect(() => setValue(list?.callnexus_service ?? ""), [list]);
+  if (!list) return null;
+
+  async function save() {
+    if (!list) return;
+    const { error } = await getBrowserSupabase()
+      .from("call_lists")
+      .update({ callnexus_service: value.trim() || null })
+      .eq("id", list.id);
+    if (error) return toast(error.message, "error");
+    toast("保存しました", "success");
+    onSaved();
+    onClose();
+  }
+
+  return (
+    <Dialog
+      open={!!list}
+      onClose={onClose}
+      title={`CallNexus のサービス名 — ${list.name}`}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            キャンセル
+          </Button>
+          <Button onClick={save}>保存</Button>
+        </>
+      }
+    >
+      <Field label="サービス名" hint="CallNexus の「サービス管理」に登録した名前と同じにしてください。未設定のリストの架電結果は送信を保留します">
+        <Input value={value} onChange={(e) => setValue(e.target.value)} placeholder="例: 業務効率化SaaS" />
+      </Field>
+    </Dialog>
+  );
+}
+
+function PullResultDialog({ result, onClose }: { result: PullResult | null; onClose: () => void }) {
+  if (!result) return null;
+  const { members, lists } = result;
+  const changed = lists.filter((l) => l.created || l.added || l.removed || l.blocked);
+  return (
+    <Dialog open={!!result} onClose={onClose} title="CallNexus反映の結果" wide footer={<Button onClick={onClose}>閉じる</Button>}>
+      <div className="space-y-4 text-sm">
+        <section>
+          <h3 className="mb-1 font-medium">メンバー</h3>
+          <p className="text-slate-600">
+            名前をそろえた {members.renamed.length} 人 ・ 新しく紐付けた {members.linked} 人 ・ 新規作成 {members.created.length} 人
+            {members.skipped.length > 0 && <> ・ 取り込めなかった {members.skipped.length} 人</>}
+          </p>
+          {members.renamed.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-slate-600">
+              {members.renamed.map((r) => (
+                <li key={r.from + r.to}>
+                  {r.from} → <span className="font-medium text-slate-900">{r.to}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {members.created.length > 0 && (
+            <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-3">
+              <p className="mb-2 text-xs text-amber-800">
+                新しく作成したオペレーターの仮パスワードです。この画面を閉じると二度と表示されません。本人に伝え、ログイン後に変更してもらってください。
+              </p>
+              <Table>
+                <thead>
+                  <tr>
+                    <th>名前</th>
+                    <th>メールアドレス</th>
+                    <th>仮パスワード</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {members.created.map((c) => (
+                    <tr key={c.email}>
+                      <td>{c.name}</td>
+                      <td>{c.email}</td>
+                      <td className="font-mono">{c.password}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            </div>
+          )}
+          {members.skipped.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-xs text-slate-500">
+              {members.skipped.map((m) => (
+                <li key={m.name}>
+                  {m.name}: {m.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section>
+          <h3 className="mb-1 font-medium">リスト（{lists.length} 件を確認、変更 {changed.length} 件）</h3>
+          {lists.length === 0 ? (
+            <p className="text-slate-500">CallNexus に取り込めるリストはありませんでした。</p>
+          ) : (
+            <Table>
+              <thead>
+                <tr>
+                  <th>リスト名</th>
+                  <th className="text-right">架電対象</th>
+                  <th className="text-right">追加</th>
+                  <th className="text-right">外した</th>
+                  <th className="text-right">対象外（NG・アポ等）</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lists.map((l) => (
+                  <tr key={l.name}>
+                    <td>
+                      {l.name} {l.created && <Badge className="bg-emerald-100 text-emerald-700">新規</Badge>}
+                    </td>
+                    <td className="text-right">{l.total.toLocaleString()}</td>
+                    <td className="text-right">{l.added ? `+${l.added.toLocaleString()}` : "—"}</td>
+                    <td className="text-right" title="割り振り済みで未発信のものは発信キューから除外しています">
+                      {l.removed + l.blocked ? (l.removed + l.blocked).toLocaleString() : "—"}
+                    </td>
+                    <td className="text-right text-slate-500">{l.not_target.toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </section>
       </div>
     </Dialog>
   );

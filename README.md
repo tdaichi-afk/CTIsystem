@@ -55,7 +55,7 @@ cp .env.example .env   # 値を埋める
 
 ### 2. Supabase
 
-1. プロジェクトを作成し、SQL Editor で `supabase/migrations/` の SQL を番号順（`0001_init.sql` → `0002_call_lists.sql`）に実行（または `supabase db push`）
+1. プロジェクトを作成し、SQL Editor で `supabase/migrations/` の SQL を番号順（`0001_init.sql` → `0002_call_lists.sql` → `0003_callnexus_sync.sql`）に実行（または `supabase db push`）
 2. Authentication → Providers で Email を有効化（サインアップは無効化推奨）
 3. Authentication → Users から最初のユーザーを作成 → **最初の1人は自動で管理者**になります。以降のオペレーターはアプリの「設定」から追加します
 4. `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` を `.env` に設定
@@ -101,6 +101,17 @@ Twilio から届くように、ngrok 等で 3000 と 8080 を公開し、`NEXT_P
 6. **通話履歴**（/records）: 条件で絞り込み → 録音再生・CSV 一括ダウンロード・「この条件で再架電タスクを作成」
 
 権限: オペレーターには「スクリプト」「設定」「リスト管理」は表示されず（URL を直接開いてもダッシュボードへ戻ります）、「発信タスク」は自分に割り振られたもの（1人用は担当者本人、グループは所属メンバー）だけが表示されます。DB の RLS でも同じ制限をかけています。
+
+### CallNexus（架電管理ツール）との連携
+
+- **架電結果を送る（毎日21時・自動）**: Vercel Cron（`vercel.json`、`0 12 * * *` UTC = 21:00 JST）が `/api/cron/callnexus-sync` を呼び、未送信の終話済み通話を CallNexus に送ります。CallNexus 側でアポ・KPI が更新されます。送った通話には送信日時を記録し、二重に送りません。/lists の「今すぐ送信」で手動送信も可能
+  - ステータスの対応: 不在→不在、担当者不在→担当者不在、資料送付→資料送付、再架電→再架電、アポ→アポ、NG→NG（結果未登録は、つながった通話＝再架電／つながらない通話＝不在）
+  - CallNexus の「サービス」は、リストごとに /lists の「CallNexus サービス ✎」で設定（未設定なら `CALLNEXUS_DEFAULT_SERVICE`。どちらもなければ送信を保留）
+- **CallNexus反映ボタン**（/lists、管理者のみ）: CallNexus のメンバーとリストを取り込み、CTIsystem を最新にします
+  - メンバー: CallNexus のオペレーター（アカウントに紐付いた有効な人）と、メールアドレス → 名前の順で照合し、CTIsystem の表示名を CallNexus の名前にそろえます（送った架電結果の担当者が CallNexus の KPI に紐付くように）。いない人はメールアドレスがあればオペレーターとして作成し、仮パスワードを一度だけ表示します
+  - リスト: CallNexus のリストを同じ名前で作成・更新し、架電対象の企業を未割り振りで追加します。NG・アポ・NG除外の企業は取り込みません。CallNexus 側で対象外になった企業は、未割り振りならリストから外し、割り振り済みで未発信なら発信キューから除外します（発信済みの履歴はそのまま）。CallNexus の最終架電日はクーリングに反映
+  - CTIsystem から送った結果のリスト（CallNexus 側のリスト元「CTIsystem」）は取り込みません
+- 環境変数: `CALLNEXUS_URL`、`CALLNEXUS_SYNC_TOKEN`（CallNexus の `CTI_SYNC_TOKEN` と同じ値・32文字以上）、`CALLNEXUS_DEFAULT_SERVICE`（任意）、`CRON_SECRET`（Vercel が Cron 呼び出し時に付けるトークン）
 
 CSV の列: `電話番号`（必須）、`会社名`、`担当者`。他の列は顧客のカスタム項目として保存。UTF-8 / Shift_JIS 対応。
 
