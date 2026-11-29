@@ -112,7 +112,7 @@ export function Switch({
       <span className={cn("relative h-6 w-11 rounded-full transition-colors", checked ? "bg-emerald-500" : "bg-slate-300")}>
         <span
           className={cn(
-            "absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform",
+            "absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform",
             checked ? "translate-x-5" : "translate-x-0.5",
           )}
         />
@@ -124,7 +124,7 @@ export function Switch({
 
 /* ---------- Display ---------- */
 export function Badge({ className, ...props }: React.HTMLAttributes<HTMLSpanElement>) {
-  return <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium", className)} {...props} />;
+  return <span className={cn("inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium", className)} {...props} />;
 }
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
