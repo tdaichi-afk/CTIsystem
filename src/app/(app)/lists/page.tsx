@@ -30,7 +30,8 @@ type SyncRun = {
   detail: { list: string; skipped_reason?: string; error?: string; rows: number }[];
   error: string | null;
 };
-type ListWithService = CallList & { callnexus_service?: string | null; callnexus_list_id?: string | null; callnexus_pulled_at?: string | null };
+type ListWithService = CallList & { callnexus_service?: string | null; callnexus_export_id?: string | null; category?: string | null };
+const NO_CATEGORY = "未分類";
 /** 「CallNexus反映」の結果（src/lib/callnexus-pull.ts の PullResult と同じ形） */
 type PullResult = {
   members: {
@@ -39,7 +40,6 @@ type PullResult = {
     created: { name: string; email: string; password: string }[];
     skipped: { name: string; reason: string }[];
   };
-  lists: { name: string; created: boolean; total: number; added: number; removed: number; blocked: number; not_target: number }[];
 };
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "—");
 
@@ -123,6 +123,17 @@ export default function ListsPage() {
   }
 
   const userName = (id: string) => users.find((u) => u.id === id)?.name ?? "（削除済み）";
+  // カテゴリー（クライアントなど）→ リスト名の順に並べる。未分類は最後
+  const groups = React.useMemo(() => {
+    const g = new Map<string, ListWithService[]>();
+    for (const l of lists) {
+      const k = l.category?.trim() || NO_CATEGORY;
+      g.set(k, [...(g.get(k) ?? []), l]);
+    }
+    return [...g.entries()]
+      .map(([k, ls]) => [k, ls.sort((a, b) => a.name.localeCompare(b.name, "ja"))] as const)
+      .sort(([a], [b]) => (a === NO_CATEGORY ? 1 : b === NO_CATEGORY ? -1 : a.localeCompare(b, "ja")));
+  }, [lists]);
 
   return (
     <div>
@@ -162,7 +173,7 @@ export default function ListsPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={pullNow} disabled={pulling || syncing} title="CallNexus のメンバー名とリストを取り込み、最新の状態にします">
+          <Button size="sm" onClick={pullNow} disabled={pulling || syncing} title="CallNexus のメンバー名を CTIsystem にそろえます（リストは CallNexus の「CTIへ連携」で送られてきます）">
             <DownloadCloud className={cn("h-3.5 w-3.5", pulling && "animate-pulse")} />
             {pulling ? "反映中…" : "CallNexus反映"}
           </Button>
@@ -196,7 +207,17 @@ export default function ListsPage() {
             </tr>
           </thead>
           <tbody>
-            {lists.map((l) => {
+            {groups.map(([cat, ls]) => (
+              <React.Fragment key={cat}>
+                <tr className="bg-slate-50">
+                  <td colSpan={12} className="py-2 text-xs font-semibold text-slate-700">
+                    {cat}
+                    <span className="ml-2 font-normal text-slate-500">
+                      {ls.length} リスト ・ {ls.reduce((a, l) => a + (metrics[l.id]?.total ?? 0), 0).toLocaleString()} 件
+                    </span>
+                  </td>
+                </tr>
+            {ls.map((l) => {
               const s = stats[l.id] ?? {};
               const m = metrics[l.id];
               const total = m?.total ?? Object.values(s).reduce((a, b) => a + b.total, 0);
@@ -206,7 +227,10 @@ export default function ListsPage() {
               return (
                 <tr key={l.id}>
                   <td>
-                    <div className="font-medium">{l.name}</div>
+                    <div className="font-medium">
+                      {l.name}
+                      {l.callnexus_export_id && <Badge className="ml-2 bg-sky-50 text-sky-700">CallNexus から連携</Badge>}
+                    </div>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {members.map(([uid, v]) => (
                         <Badge key={uid} className="bg-slate-100 text-slate-700">
@@ -215,7 +239,7 @@ export default function ListsPage() {
                       ))}
                     </div>
                     <div className="mt-1 text-[11px] text-slate-400">
-                      {formatDateTime(l.created_at)} 取込 ・ CallNexus サービス:{" "}
+                      {formatDateTime(l.created_at)} 取込 ・ カテゴリー・CallNexus サービス:{" "}
                       <button className="inline-flex items-center gap-0.5 text-slate-600 hover:underline" onClick={() => setServiceList(l)}>
                         {l.callnexus_service || <span className="text-amber-700">未設定</span>}
                         <Pencil className="h-3 w-3" />
@@ -254,6 +278,8 @@ export default function ListsPage() {
                 </tr>
               );
             })}
+              </React.Fragment>
+            ))}
             {lists.length === 0 && (
               <tr>
                 <td colSpan={12} className="py-10 text-center text-slate-400">
@@ -286,6 +312,7 @@ export default function ListsPage() {
 function UploadListDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: (l: CallList) => void }) {
   const toast = useToast();
   const [name, setName] = React.useState("");
+  const [category, setCategory] = React.useState("");
   const [file, setFile] = React.useState<File | null>(null);
   const [drag, setDrag] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -294,6 +321,7 @@ function UploadListDialog({ open, onClose, onDone }: { open: boolean; onClose: (
   React.useEffect(() => {
     if (open) {
       setName("");
+      setCategory("");
       setFile(null);
     }
   }, [open]);
@@ -304,6 +332,7 @@ function UploadListDialog({ open, onClose, onDone }: { open: boolean; onClose: (
     setBusy(true);
     const fd = new FormData();
     fd.append("name", name.trim());
+    fd.append("category", category.trim());
     fd.append("file", file);
     const res = await fetch("/api/lists", { method: "POST", body: fd });
     const j = await res.json();
@@ -333,6 +362,9 @@ function UploadListDialog({ open, onClose, onDone }: { open: boolean; onClose: (
       }
     >
       <div className="space-y-4">
+        <Field label="カテゴリー（任意）" hint="クライアント名など。リスト管理でこの見出しの下に並びます">
+          <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="例: 株式会社〇〇" />
+        </Field>
         <Field label="リスト名">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="例: 12月 東京 IT企業リスト" />
         </Field>
@@ -685,14 +717,18 @@ function ReassignDialog({
 function ServiceDialog({ list, onClose, onSaved }: { list: ListWithService | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [value, setValue] = React.useState("");
-  React.useEffect(() => setValue(list?.callnexus_service ?? ""), [list]);
+  const [category, setCategory] = React.useState("");
+  React.useEffect(() => {
+    setValue(list?.callnexus_service ?? "");
+    setCategory(list?.category ?? "");
+  }, [list]);
   if (!list) return null;
 
   async function save() {
     if (!list) return;
     const { error } = await getBrowserSupabase()
       .from("call_lists")
-      .update({ callnexus_service: value.trim() || null })
+      .update({ callnexus_service: value.trim() || null, category: category.trim() || null })
       .eq("id", list.id);
     if (error) return toast(error.message, "error");
     toast("保存しました", "success");
@@ -704,7 +740,7 @@ function ServiceDialog({ list, onClose, onSaved }: { list: ListWithService | nul
     <Dialog
       open={!!list}
       onClose={onClose}
-      title={`CallNexus のサービス名 — ${list.name}`}
+      title={`リストの設定 — ${list.name}`}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
@@ -714,17 +750,21 @@ function ServiceDialog({ list, onClose, onSaved }: { list: ListWithService | nul
         </>
       }
     >
-      <Field label="サービス名" hint="CallNexus の「サービス管理」に登録した名前と同じにしてください。未設定のリストの架電結果は送信を保留します">
-        <Input value={value} onChange={(e) => setValue(e.target.value)} placeholder="例: 業務効率化SaaS" />
-      </Field>
+      <div className="space-y-3">
+        <Field label="カテゴリー" hint="リスト管理の見出し（クライアント名など）。空欄なら「未分類」">
+          <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="例: 株式会社〇〇" />
+        </Field>
+        <Field label="CallNexus のサービス名" hint="CallNexus の「サービス管理」に登録した名前と同じにしてください。未設定のリストの架電結果は送信を保留します">
+          <Input value={value} onChange={(e) => setValue(e.target.value)} placeholder="例: 業務効率化SaaS" />
+        </Field>
+      </div>
     </Dialog>
   );
 }
 
 function PullResultDialog({ result, onClose }: { result: PullResult | null; onClose: () => void }) {
   if (!result) return null;
-  const { members, lists } = result;
-  const changed = lists.filter((l) => l.created || l.added || l.removed || l.blocked);
+  const { members } = result;
   return (
     <Dialog open={!!result} onClose={onClose} title="CallNexus反映の結果" wide footer={<Button onClick={onClose}>閉じる</Button>}>
       <div className="space-y-4 text-sm">
@@ -778,39 +818,7 @@ function PullResultDialog({ result, onClose }: { result: PullResult | null; onCl
             </ul>
           )}
         </section>
-        <section>
-          <h3 className="mb-1 font-medium">リスト（{lists.length} 件を確認、変更 {changed.length} 件）</h3>
-          {lists.length === 0 ? (
-            <p className="text-slate-500">CallNexus に取り込めるリストはありませんでした。</p>
-          ) : (
-            <Table>
-              <thead>
-                <tr>
-                  <th>リスト名</th>
-                  <th className="text-right">架電対象</th>
-                  <th className="text-right">追加</th>
-                  <th className="text-right">外した</th>
-                  <th className="text-right">対象外（NG・アポ等）</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lists.map((l) => (
-                  <tr key={l.name}>
-                    <td>
-                      {l.name} {l.created && <Badge className="bg-emerald-100 text-emerald-700">新規</Badge>}
-                    </td>
-                    <td className="text-right">{l.total.toLocaleString()}</td>
-                    <td className="text-right">{l.added ? `+${l.added.toLocaleString()}` : "—"}</td>
-                    <td className="text-right" title="割り振り済みで未発信のものは発信キューから除外しています">
-                      {l.removed + l.blocked ? (l.removed + l.blocked).toLocaleString() : "—"}
-                    </td>
-                    <td className="text-right text-slate-500">{l.not_target.toLocaleString()}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          )}
-        </section>
+        <p className="text-xs text-slate-500">リストは CallNexus のアプローチリストで絞り込んでから「CTIへ連携」で送ると、ここにカテゴリー別に追加されます。</p>
       </div>
     </Dialog>
   );

@@ -29,15 +29,17 @@ create policy callnexus_sync_runs_admin on public.callnexus_sync_runs for select
   using (public.is_admin());
 
 -- ---------------------------------------------------------------------
--- 「CallNexus反映」ボタン: CallNexus のメンバー名・リストを取り込む
+-- CallNexus からのリスト連携（「CTIへ連携」）と「CallNexus反映」ボタン（メンバー名）
 -- ---------------------------------------------------------------------
 alter table public.users add column if not exists callnexus_operator_id text;
 create unique index if not exists users_callnexus_operator_idx on public.users (callnexus_operator_id) where callnexus_operator_id is not null;
-alter table public.call_lists add column if not exists callnexus_list_id text;
-create unique index if not exists call_lists_callnexus_list_idx on public.call_lists (callnexus_list_id) where callnexus_list_id is not null;
-alter table public.call_lists add column if not exists callnexus_pulled_at timestamptz;
+-- CallNexus のアプローチリストから「CTIへ連携」で送られたリスト（送信ごとの id）と、カテゴリー（初期値はクライアント名）
+alter table public.call_lists add column if not exists callnexus_export_id text;
+create unique index if not exists call_lists_callnexus_export_idx on public.call_lists (callnexus_export_id) where callnexus_export_id is not null;
+alter table public.call_lists add column if not exists category text;
 
--- CallNexus の最終架電日が新しければ顧客の最終架電日に反映（クーリングの判定を CallNexus の架電と合わせる）
+
+-- CallNexus から送られた最終架電日が新しければ顧客の最終架電日に反映（クーリングの判定を CallNexus の架電と合わせる）
 create or replace function public.bump_customer_last_called(p_rows jsonb)
 returns int
 language plpgsql as $$
@@ -52,29 +54,7 @@ begin
   return v;
 end $$;
 
--- CallNexus 側で架電対象でなくなった企業（NG・アポ・NG除外・リストから削除）をリストから外す。
--- 未割り振りの行は削除、割り振り済みで未発信の行は発信キューを「除外」にする（発信済みの履歴はそのまま）
-create or replace function public.prune_list_items(p_list_id uuid, p_keep uuid[])
-returns table (removed int, blocked int)
-language plpgsql as $$
-declare v_removed int; v_blocked int;
-begin
-  update public.task_leads tl
-     set call_status = 'blacklisted'
-    from public.call_list_items i
-   where i.list_id = p_list_id and not (i.customer_id = any(p_keep))
-     and i.assigned_user_id is not null and tl.id = i.task_lead_id and tl.call_status = 'pending';
-  get diagnostics v_blocked = row_count;
-
-  delete from public.call_list_items i
-   where i.list_id = p_list_id and not (i.customer_id = any(p_keep)) and i.assigned_user_id is null;
-  get diagnostics v_removed = row_count;
-
-  return query select v_removed, v_blocked;
-end $$;
-
 revoke execute on function public.bump_customer_last_called(jsonb) from public, anon, authenticated;
-revoke execute on function public.prune_list_items(uuid, uuid[]) from public, anon, authenticated;
 
 -- 一般ユーザーが CallNexus との紐付けを書き換えられないようにする（0001 の保護に callnexus_operator_id を追加）
 create or replace function public.protect_user_columns() returns trigger
