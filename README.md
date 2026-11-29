@@ -1,0 +1,110 @@
+# AIハイブリッド＆人間直接 架電システム（CRM・再架電機能付き）
+
+既存の他プロジェクトとは独立した、クラウドCTI／オートコールシステムです。
+
+- **2つの架電モード**
+  - 🤖 **AIハイブリッド架電**: 事前録音音声（ElevenLabs）をAI分岐で再生 → Deepgram でリアルタイム文字起こし → オペレーターが「📞 電話を代わる」で即座に有人切替
+  - 🎧 **人間のみ直接架電（AIなし）**: 自動発信し、相手が出た瞬間に空きオペレーターのブラウザ通話へ直結（文字起こし・録音・AI要約は ON/OFF 可）
+- **ビジュアル分岐エディタ**（`@xyflow/react`）でトークスクリプトをカードと矢印で作成・複製
+- **ElevenLabs 一括音声生成**（電話回線規格 8kHz μ-law）
+- **Twilio 自動発信**（BYOC 国内SIPトランク／通常回線、14秒未応答カット、留守電即切り）
+- **顧客管理（CRM）**: 電話番号で名寄せ、ステータス・最終架電日・タスクで絞り込み → ワンクリック再架電タスク作成、顧客詳細から1クリック発信
+- **複数オペレーター**: チェックイン管理、グループ発信（順番着信／一斉着信）、通話履歴の UTF-8 BOM 付き CSV 出力
+
+---
+
+## 構成
+
+```
+.
+├── src/                     Next.js 15（App Router）: 画面 + API Routes（Vercel 等にデプロイ）
+│   ├── app/(app)/           画面（/, /customers, /scripts, /tasks, /operator, /records, /settings）
+│   ├── app/api/             ElevenLabs・Twilio Webhook・CRM再架電・CSV入出力 API
+│   ├── components/          UI 部品、Twilio ブラウザ通話プロバイダ
+│   └── lib/                 Supabase・Twilio・Claude・CSV・μ-law ユーティリティ
+├── server/                  常時起動の Node サーバー（Fly.io / Railway / VPS 等）
+│   └── src/
+│       ├── media-server.ts  Twilio Media Streams（WebSocket）: 音声再生・AI分岐・文字起こし・留守電即切り
+│       └── dialer.ts        2秒間隔の自動発信スケジューラ
+└── supabase/migrations/0001_init.sql   全テーブル・RPC・RLS・Realtime・Storage
+```
+
+Vercel では WebSocket の長時間接続を維持できないため、音声中継とダイヤラーは `server/` に分けています。
+
+### 通話の流れ
+
+| モード | 発信 | 応答時の TwiML | その後 |
+| --- | --- | --- | --- |
+| AIハイブリッド | `server/dialer.ts` が `calls.create` | `/api/twilio/voice` → `<Connect><Stream>` | `media-server.ts` が録音音声を再生し、キーワード → Claude で次のカードへ。代電カード到達でオペレーター画面に通知、「電話を代わる」で `/api/twilio/takeover` が `<Dial><Client>` に切替 |
+| 人間直接 | 同上 | `/api/twilio/direct-connect` → `<Start><Stream>`（文字起こし）+ `<Dial><Client>` | 空きオペレーターのブラウザが自動応答。空きがいなければダイヤラーが新規発信を止める |
+| 顧客詳細から1クリック | ブラウザの Twilio Device | `/api/twilio/client-outbound`（TwiML App） | 顧客へ `<Dial><Number>`（BYOC 時は `<Sip>`） |
+
+終話時は `/api/twilio/status` が `call_records`・`task_leads`・`customers`（最新ステータス・架電回数・最終架電日時）を同期し、原価を計算、文字起こしがあれば Claude で要約を保存します。録音は `/api/twilio/recording` が Supabase Storage（`call-recordings`）へ保存します。留守電は Twilio の非同期 AMD（`/api/twilio/amd`）と、通話開始5秒以内の定型フレーズ検知（`media-server.ts`）の両方で即切断します。
+
+---
+
+## セットアップ
+
+### 1. 依存関係
+
+```bash
+npm install
+npm --prefix server install
+cp .env.example .env   # 値を埋める
+```
+
+### 2. Supabase
+
+1. プロジェクトを作成し、SQL Editor で `supabase/migrations/0001_init.sql` を実行（または `supabase db push`）
+2. Authentication → Providers で Email を有効化（サインアップは無効化推奨）
+3. Authentication → Users から最初のユーザーを作成 → **最初の1人は自動で管理者**になります。以降のオペレーターはアプリの「設定」から追加します
+4. `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` を `.env` に設定
+
+### 3. Twilio
+
+1. 電話番号を購入し `TWILIO_PHONE_NUMBER` に設定（日本の番号は住所・本人確認が必要）
+2. Account → API keys で API Key を作成し `TWILIO_API_KEY` / `TWILIO_API_SECRET` に設定
+3. Voice → TwiML Apps で TwiML App を作成し、**Voice Request URL** を `https://<アプリのURL>/api/twilio/client-outbound`（POST）に設定 → SID を `TWILIO_TWIML_APP_SID` に
+4. BYOC を使う場合は BYOC Trunk を作成し、`TWILIO_USE_BYOC=true`・`TWILIO_BYOC_TRUNK_SID`・`TWILIO_BYOC_SIP_DOMAIN` を設定（タスクで「BYOC 国内IP回線」を選ぶと使われます）
+5. Webhook は Twilio 署名を検証します（`TWILIO_VALIDATE_SIGNATURE=true`）。`NEXT_PUBLIC_APP_URL` は Twilio から見える公開 URL と完全一致させてください
+
+### 4. 音声・AI
+
+- `ELEVENLABS_API_KEY`: ボイス一覧（クローン音声含む）と TTS（`eleven_multilingual_v2`、`ulaw_8000`）
+- `DEEPGRAM_API_KEY`: リアルタイム文字起こし（nova-2 / 日本語）。WebSocket API を直接利用
+- `ANTHROPIC_API_KEY`: 分岐判定（キーワードで決まらない時のみ）と終話後要約。モデルは `ANTHROPIC_MODEL`（既定 `claude-haiku-5-5`）
+
+### 5. 起動（開発）
+
+```bash
+npm run dev            # http://localhost:3000
+npm run server:dev     # ws://localhost:8080/media-stream + ダイヤラー
+```
+
+Twilio から届くように、ngrok 等で 3000 と 8080 を公開し、`NEXT_PUBLIC_APP_URL` と `MEDIA_STREAM_WS_URL`（`wss://.../media-stream`）を設定します。
+
+### 6. デプロイ
+
+- **Web**: Vercel 等。環境変数は `.env.example` の全項目
+- **server/**: 常時起動できる環境（Fly.io / Railway / Cloud Run の min-instances=1 / VPS）。`server/Dockerfile` を利用できます。必要な環境変数: Supabase（URL・service role）、Twilio（SID・Token・番号・BYOC）、`DEEPGRAM_API_KEY`、`ANTHROPIC_API_KEY`、`NEXT_PUBLIC_APP_URL`、`PORT`。ダイヤラーを止めたいインスタンスは `DISABLE_DIALER=true`
+- ダイヤラーは1インスタンスで動かしてください（複数起動してもリード確保は排他ですが、同時発信数の計算が重複します）
+
+---
+
+## 使い方
+
+1. **スクリプト**（/scripts）: 作成 → カード追加・矢印接続 → ボイス選択 → 「🎙 全カードの音声を一括作成」 → 公開
+2. **タスク**（/tasks）: 「タスクを作成」で架電モード・回線・タイムアウト・同時発信数を選び、CSV をドラッグ＆ドロップ → 「開始」
+3. **オペレーター**（/operator）: チェックインして待機。AI 通話の引き継ぎ要求に「📞 電話を代わる」、人間直接の着信は自動接続。終話後にステータスとメモを登録
+4. **顧客管理**（/customers）: 「担当者不在」「後日再架電」などのタブで絞り込み → チェック → 「再架電タスクを作成」（人間直接モードがおすすめ）。顧客詳細から「📞 今すぐ直接電話をかける」
+5. **通話履歴**（/records）: 条件で絞り込み → 録音再生・CSV 一括ダウンロード・「この条件で再架電タスクを作成」
+
+CSV の列: `電話番号`（必須）、`会社名`、`担当者`。他の列は顧客のカスタム項目として保存。UTF-8 / Shift_JIS 対応。
+
+---
+
+## 注意事項
+
+- 推定原価は `.env` の `COST_PER_MIN_*`（円/分）から計算する概算です。実際の請求は各サービスの管理画面で確認してください。
+- 通話録音・文字起こしを行う場合は、必要に応じて相手への告知や社内規程の整備を行ってください。電話勧誘には特定商取引法等の規制があります。
+- 開発に参加する方は [CONTRIBUTING.md](./CONTRIBUTING.md) を参照してください。

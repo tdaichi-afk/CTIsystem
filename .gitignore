@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+dist/
+.env
+.env.local
+*.log
+next-env.d.ts
+*.tsbuildinfo
+server/node_modules/
+server/dist/
