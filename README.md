@@ -55,7 +55,7 @@ cp .env.example .env   # 値を埋める
 
 ### 2. Supabase
 
-1. プロジェクトを作成し、SQL Editor で `supabase/migrations/` の SQL を番号順（`0001_init.sql` → `0002_call_lists.sql`）に実行（または `supabase db push`）
+1. プロジェクトを作成し、SQL Editor で `supabase/migrations/` の SQL を番号順（`0001_init.sql` → `0002_call_lists.sql` → `0003_callnexus_sync.sql` → `0004_usage_fee.sql`）に実行（または `supabase db push`）
 2. Authentication → Providers で Email を有効化（サインアップは無効化推奨）
 3. Authentication → Users から最初のユーザーを作成 → **最初の1人は自動で管理者**になります。以降のオペレーターはアプリの「設定」から追加します
 4. `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` を `.env` に設定
@@ -101,6 +101,23 @@ Twilio から届くように、ngrok 等で 3000 と 8080 を公開し、`NEXT_P
 6. **通話履歴**（/records）: 条件で絞り込み → 録音再生・CSV 一括ダウンロード・「この条件で再架電タスクを作成」
 
 権限: オペレーターには「スクリプト」「設定」「リスト管理」は表示されず（URL を直接開いてもダッシュボードへ戻ります）、「発信タスク」は自分に割り振られたもの（1人用は担当者本人、グループは所属メンバー）だけが表示されます。DB の RLS でも同じ制限をかけています。
+
+### 利用料金
+
+- 通話ごとの利用料金 ＝ 推定通話原価（通話分数を1分単位で切り上げ × 回線の単価 ＋ AI 区間の分数 × AI の単価。単価は環境変数 `COST_PER_MIN_TWILIO_PSTN` / `COST_PER_MIN_BYOC_SIP` / `COST_PER_MIN_AI`）
+- 「利用料金」画面（/usage）: 月別に、メンバー別・リスト別（カテゴリー ／ リスト名）の発信数・接続数・通話時間・利用料金を表示し、CSV で出力できます。管理者は全員分、オペレーターは自分の分だけ
+- ダッシュボードに本日の利用料金、通話履歴・CSV に通話ごとの利用料金を表示
+- CallNexus へ架電結果を送るとき「システム利用料」列として一緒に送ります（CallNexus 側でシステム利用料が「従量」のメンバーの KPI・報酬に反映）
+
+### CallNexus（架電管理ツール）との連携
+
+- **架電結果を送る（毎日21時・自動）**: Vercel Cron（`vercel.json`、`0 12 * * *` UTC = 21:00 JST）が `/api/cron/callnexus-sync` を呼び、未送信の終話済み通話を CallNexus に送ります。CallNexus 側でアポ・KPI が更新されます。送った通話には送信日時を記録し、二重に送りません。/lists の「今すぐ送信」で手動送信も可能
+  - ステータスの対応: 不在→不在、担当者不在→担当者不在、資料送付→資料送付、再架電→再架電、アポ→アポ、NG→NG（結果未登録は、つながった通話＝再架電／つながらない通話＝不在）
+  - CallNexus の「サービス」は、リストごとに /lists の「CallNexus サービス ✎」で設定（未設定なら `CALLNEXUS_DEFAULT_SERVICE`。どちらもなければ送信を保留）
+- **リスト連携（CallNexus → CTIsystem）**: CallNexus のアプローチリストで絞り込み、「CTIへ連携」でカテゴリー（初期値はクライアント名）とリスト名をつけて送ると、ここに未割り振りのリストとして追加されます（受け口 `POST /api/integrations/callnexus/lists`、`CALLNEXUS_SYNC_TOKEN` で認証）。ステータスや NG 設定での自動の除外はしません（CallNexus 側で絞り込んでから送る運用）。CallNexus の最終架電日はクーリングに反映
+- **リスト管理の並び**: カテゴリー → リスト名の順に表示。カテゴリーは CSV アップロード時や「✎」で設定でき、空欄は「未分類」
+- **CallNexus反映ボタン**（/lists、管理者のみ）: CallNexus のオペレーター（アカウントに紐付いた有効な人）と、メールアドレス → 名前の順で照合し、CTIsystem の表示名を CallNexus の名前にそろえます（送った架電結果の担当者が CallNexus の KPI に紐付くように）。いない人はメールアドレスがあればオペレーターとして作成し、仮パスワードを一度だけ表示します
+- 環境変数: `CALLNEXUS_URL`、`CALLNEXUS_SYNC_TOKEN`（CallNexus の `CTI_SYNC_TOKEN` と同じ値・32文字以上）、`CALLNEXUS_DEFAULT_SERVICE`（任意）、`CRON_SECRET`（Vercel が Cron 呼び出し時に付けるトークン）
 
 CSV の列: `電話番号`（必須）、`会社名`、`担当者`。他の列は顧客のカスタム項目として保存。UTF-8 / Shift_JIS 対応。
 

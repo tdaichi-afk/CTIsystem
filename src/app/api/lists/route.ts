@@ -15,6 +15,7 @@ export async function POST(req: Request) {
   if ("response" in auth) return auth.response;
   const form = await req.formData();
   const name = String(form.get("name") ?? "").trim();
+  const category = String(form.get("category") ?? "").trim().slice(0, 100) || null;
   const file = form.get("file");
   if (!name) return NextResponse.json({ error: "リスト名を入力してください" }, { status: 400 });
   if (!(file instanceof File)) return NextResponse.json({ error: "CSVファイルを指定してください" }, { status: 400 });
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
   if (byPhone.size === 0) return NextResponse.json({ error: "有効な電話番号の行がありません（「電話番号」列が必要です）" }, { status: 400 });
 
   const db = getAdminSupabase();
-  const { data: list, error } = await db.from("call_lists").insert({ name, created_by: auth.user.id }).select("*").single();
+  const { data: list, error } = await db.from("call_lists").insert({ name, category, created_by: auth.user.id }).select("*").single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const customers = await upsertCustomers(db, [...byPhone.values()]);

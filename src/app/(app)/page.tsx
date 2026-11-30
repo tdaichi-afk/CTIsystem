@@ -37,7 +37,13 @@ export default async function DashboardPage() {
     { label: "接続数", value: connected.toLocaleString(), sub: dialed ? `接続率 ${((connected / dialed) * 100).toFixed(1)}%` : "—", icon: PhoneCall },
     { label: "オペレーター引き継ぎ数", value: handoffs.toLocaleString(), sub: connected ? `接続の ${((handoffs / connected) * 100).toFixed(1)}%` : "—", icon: Headphones },
     { label: "アポ獲得数", value: appointments.toLocaleString(), sub: connected ? `接続あたり ${((appointments / connected) * 100).toFixed(1)}%` : "—", icon: CalendarCheck },
-    { label: "推定通話原価", value: formatYen(cost), sub: appointments ? `1アポあたり ${formatYen(cost / appointments)}` : "—", icon: JapaneseYen },
+    {
+      label: "本日の利用料金",
+      value: formatYen(cost),
+      sub: appointments ? `1アポあたり ${formatYen(cost / appointments)}` : "—",
+      icon: JapaneseYen,
+      href: "/usage",
+    },
   ];
 
   return (
@@ -57,6 +63,11 @@ export default async function DashboardPage() {
             </div>
             <div className="mt-2 text-2xl font-bold">{k.value}</div>
             <div className="mt-1 text-xs text-slate-500">{k.sub}</div>
+            {"href" in k && k.href && (
+              <Link href={k.href} className="mt-1 inline-block text-xs text-slate-500 hover:underline">
+                月別・メンバー別を見る →
+              </Link>
+            )}
           </div>
         ))}
       </div>

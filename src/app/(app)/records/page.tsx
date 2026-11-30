@@ -187,7 +187,7 @@ export default function RecordsPage() {
               <th>引き継ぎ</th>
               <th>結果</th>
               <th className="text-right">通話</th>
-              <th className="text-right">原価</th>
+              <th className="text-right">利用料金</th>
               <th>録音</th>
             </tr>
           </thead>
@@ -249,7 +249,9 @@ export default function RecordsPage() {
               <div>終了理由: {detail.end_reason ? END_REASON_LABELS[detail.end_reason] : "—"}</div>
               <div>引き継ぎ: {HANDOFF_LABELS[detail.handoff_status]}</div>
               <div>通話時間: {formatDuration(detail.duration_sec)}（うちオペレーター {formatDuration(detail.operator_talk_sec)}）</div>
-              <div>推定原価: {formatYen(detail.estimated_cost_jpy)}</div>
+              <div>
+                利用料金: {formatYen(detail.estimated_cost_jpy)}
+              </div>
               <div className="col-span-2 flex items-center gap-2">
                 結果: <StatusBadge status={detail.result_status} />
               </div>
