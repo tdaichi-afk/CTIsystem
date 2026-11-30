@@ -159,3 +159,58 @@ export interface CallRecord {
   started_at: string;
   ended_at: string | null;
 }
+
+/* ------------------------------------------------------------------ */
+/* AIスクリプトブラッシュアップ                                           */
+/* ------------------------------------------------------------------ */
+
+export type BrushupProposalKind = "add_faq" | "add_route" | "add_keywords" | "edit_text";
+export type BrushupNext = "return_previous" | "transfer" | "hangup" | "goto_node" | "new_card";
+
+/** AI が出した改善案1件（id 類はサーバーで実際の UUID に置き換え済み。見つからないものは null） */
+export interface BrushupProposal {
+  kind: BrushupProposalKind;
+  title: string;
+  reason: string;
+  evidence_count: number;
+  examples: string[];
+  expected_effect: string;
+  needs_fact_check: boolean;
+  node_id: string | null;
+  exit_id: string | null;
+  faq_id: string | null;
+  label: string | null;
+  keywords: string[];
+  text: string | null;
+  next: BrushupNext | null;
+  target_node_id: string | null;
+  new_card_name: string | null;
+}
+
+export interface BrushupResult {
+  summary: string;
+  findings: { title: string; detail: string }[];
+  proposals: BrushupProposal[];
+}
+
+export interface BrushupStats {
+  days: number;
+  total_calls: number;
+  analyzed_calls: number;
+  appointments: number;
+  transferred: number;
+  transfer_failed: number;
+  hung_up_during_ai: number;
+}
+
+export interface BrushupRun {
+  id: string;
+  script_id: string;
+  status: "running" | "done" | "failed";
+  params: { days?: number };
+  stats: Partial<BrushupStats>;
+  result: BrushupResult | null;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+}

@@ -17,14 +17,16 @@ import {
   type OnEdgesChange,
   type OnNodesChange,
 } from "@xyflow/react";
-import { ArrowLeft, Headphones, Mic, Pause, Phone, PhoneOff, Play, Plus, Save, Settings2, Star, Trash2, Volume2 } from "lucide-react";
+import { ArrowLeft, Headphones, Mic, Pause, Phone, PhoneOff, Play, Plus, Save, Settings2, Sparkles, Star, Trash2, Volume2 } from "lucide-react";
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { Badge, Button, Dialog, Field, Input, Select, Switch, Tabs, Textarea, useToast } from "@/components/ui";
 import { AudioPlayer } from "@/components/audio-player";
 import { DEFAULT_SCRIPT_SETTINGS, NODE_TYPE_LABELS, RESULT_STATUSES, STATUS_LABELS } from "@/lib/constants";
 import { makeNode, newId } from "@/lib/script-defaults";
+import { applyProposals } from "@/lib/brushup-apply";
+import { BrushupDialog } from "./brushup-dialog";
 import { cn } from "@/lib/utils";
-import type { Script, ScriptExit, ScriptFaq, ScriptNode } from "@/lib/types";
+import type { BrushupProposal, Script, ScriptExit, ScriptFaq, ScriptNode } from "@/lib/types";
 
 interface Voice {
   voice_id: string;
@@ -116,6 +118,7 @@ export default function ScriptEditorPage({ params }: { params: Promise<{ id: str
   const [voiceError, setVoiceError] = React.useState<string | null>(null);
   const [generating, setGenerating] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [brushupOpen, setBrushupOpen] = React.useState(false);
   const previewRef = React.useRef<HTMLAudioElement | null>(null);
   const [previewing, setPreviewing] = React.useState(false);
 
@@ -290,6 +293,21 @@ export default function ScriptEditorPage({ params }: { params: Promise<{ id: str
     if (script?.initial_node_id === nodeId) updateScript({ initial_node_id: null });
     setSelectedId(null);
     touch();
+  }
+
+  /* ---------- AIスクリプトブラッシュアップの改善案を反映（保存は管理者が確認してから） ---------- */
+  function applyBrushup(proposals: BrushupProposal[]) {
+    const r = applyProposals({ scriptId: id, nodes, faqs }, proposals);
+    setNodes(r.nodes);
+    setFaqs(r.faqs);
+    if (r.staleIds.length) setStale((s) => new Set([...s, ...r.staleIds]));
+    if (r.createdNodeIds.length) {
+      setSelectedId(r.createdNodeIds[0]);
+      setPanel("card");
+    }
+    touch();
+    const skipped = r.skipped.length ? `（${r.skipped.length} 件は反映できませんでした: ${r.skipped[0].reason}）` : "";
+    toast(`${r.applied} 件の改善案を反映しました。内容を確認して保存し、音声を一括作成してください${skipped}`, r.skipped.length ? "error" : "success");
   }
 
   /* ---------- 保存 ---------- */
@@ -467,6 +485,10 @@ export default function ScriptEditorPage({ params }: { params: Promise<{ id: str
         <Button variant="success" onClick={() => generateAll()} disabled={generating}>
           🎙 {generating ? "生成中…" : "全カードの音声を一括作成"}
         </Button>
+        <Button variant="outline" onClick={() => setBrushupOpen(true)} title="過去の通話から、分岐・よくある質問・セリフの改善案を AI が作ります">
+          <Sparkles className="h-4 w-4 text-indigo-600" />
+          AIスクリプトブラッシュアップ
+        </Button>
         <div className="ml-auto flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => addNode("play_audio")}>
             <Plus className="h-3.5 w-3.5" />
@@ -585,6 +607,17 @@ export default function ScriptEditorPage({ params }: { params: Promise<{ id: str
           </div>
         </div>
       </div>
+
+      <BrushupDialog
+        open={brushupOpen}
+        onClose={() => setBrushupOpen(false)}
+        scriptId={id}
+        nodes={nodes}
+        faqs={faqs}
+        dirty={dirty}
+        onSave={save}
+        onApply={applyBrushup}
+      />
 
       <Dialog
         open={settingsOpen}
