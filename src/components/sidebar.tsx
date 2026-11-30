@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, Users, Workflow, ListChecks, Headphones, FileAudio, Settings, LogOut, Circle, FolderInput } from "lucide-react";
+import { BarChart3, Users, Workflow, ListChecks, Headphones, FileAudio, Settings, LogOut, Circle, FolderInput, JapaneseYen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { useTwilio } from "./twilio-provider";
@@ -15,6 +15,7 @@ const NAV = [
   { href: "/tasks", label: "発信タスク", icon: ListChecks },
   { href: "/operator", label: "オペレーター", icon: Headphones },
   { href: "/records", label: "通話履歴", icon: FileAudio },
+  { href: "/usage", label: "利用料金", icon: JapaneseYen },
   { href: "/settings", label: "設定", icon: Settings, adminOnly: true },
 ];
 

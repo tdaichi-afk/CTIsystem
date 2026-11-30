@@ -32,6 +32,7 @@ interface RecordRow {
   started_at: string;
   ai_summary: string | null;
   operator_memo: string | null;
+  usage_fee_jpy: number | null;
 }
 
 export interface SyncGroupResult {
@@ -93,7 +94,7 @@ export async function syncToCallNexus(db: SupabaseClient, trigger: "cron" | "man
     const records = await fetchAll<RecordRow>((from, to) =>
       db
         .from("call_records")
-        .select("id,task_id,customer_id,phone_number,company_name,assigned_operator_id,connection_status,result_status,started_at,ai_summary,operator_memo")
+        .select("id,task_id,customer_id,phone_number,company_name,assigned_operator_id,connection_status,result_status,started_at,ai_summary,operator_memo,usage_fee_jpy")
         .is("callnexus_synced_at", null)
         .not("ended_at", "is", null)
         .order("started_at", { ascending: true })
@@ -137,7 +138,8 @@ export async function syncToCallNexus(db: SupabaseClient, trigger: "cron" | "man
       groups.get(key)!.rows.push(r);
     }
 
-    const headers = ["企業名", "リスト元", "サービス", "電話番号", "架電日", "ステータス", "担当者", "会話内容", "住所", "メールアドレス"];
+    // システム利用料 = 通話ごとの利用料金（CallNexus の KPI・報酬の差し引きに使われる）
+    const headers = ["企業名", "リスト元", "サービス", "電話番号", "架電日", "ステータス", "担当者", "会話内容", "住所", "メールアドレス", "システム利用料"];
     const results: SyncGroupResult[] = [];
     let sent = 0;
     let skipped = 0;
@@ -167,6 +169,7 @@ export async function syncToCallNexus(db: SupabaseClient, trigger: "cron" | "man
             conversation,
             pick(cf, ["住所", "所在地"]),
             pick(cf, ["メールアドレス", "メール", "email"]),
+            r.usage_fee_jpy == null ? "" : String(Math.round(Number(r.usage_fee_jpy) * 100) / 100),
           ];
         });
         try {

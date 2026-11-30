@@ -13,10 +13,10 @@ export default async function DashboardPage() {
   const db = getAdminSupabase();
   const since = startOfTodayJstIso();
   const [today, { data: recent }, { count: runningTasks }, { count: checkedIn }] = await Promise.all([
-    fetchAll<Pick<CallRecord, "connection_status" | "handoff_status" | "result_status" | "estimated_cost_jpy" | "ai_mode">>((from, to) =>
+    fetchAll<Pick<CallRecord, "connection_status" | "handoff_status" | "result_status" | "estimated_cost_jpy" | "usage_fee_jpy" | "ai_mode">>((from, to) =>
       db
         .from("call_records")
-        .select("connection_status,handoff_status,result_status,estimated_cost_jpy,ai_mode")
+        .select("connection_status,handoff_status,result_status,estimated_cost_jpy,usage_fee_jpy,ai_mode")
         .gte("started_at", since)
         .range(from, to),
     ),
@@ -30,6 +30,7 @@ export default async function DashboardPage() {
   const handoffs = today.filter((r) => r.handoff_status === "transferred" || r.handoff_status === "direct_connected").length;
   const appointments = today.filter((r) => r.result_status === "appointment").length;
   const cost = today.reduce((s, r) => s + Number(r.estimated_cost_jpy || 0), 0);
+  const fee = today.reduce((s, r) => s + Number(r.usage_fee_jpy || 0), 0);
   const aiCount = today.filter((r) => r.ai_mode === "ai_hybrid").length;
 
   const kpis = [
@@ -37,7 +38,13 @@ export default async function DashboardPage() {
     { label: "接続数", value: connected.toLocaleString(), sub: dialed ? `接続率 ${((connected / dialed) * 100).toFixed(1)}%` : "—", icon: PhoneCall },
     { label: "オペレーター引き継ぎ数", value: handoffs.toLocaleString(), sub: connected ? `接続の ${((handoffs / connected) * 100).toFixed(1)}%` : "—", icon: Headphones },
     { label: "アポ獲得数", value: appointments.toLocaleString(), sub: connected ? `接続あたり ${((appointments / connected) * 100).toFixed(1)}%` : "—", icon: CalendarCheck },
-    { label: "推定通話原価", value: formatYen(cost), sub: appointments ? `1アポあたり ${formatYen(cost / appointments)}` : "—", icon: JapaneseYen },
+    {
+      label: "本日の利用料金",
+      value: formatYen(fee),
+      sub: `推定原価 ${formatYen(cost)}${appointments ? ` ・ 1アポあたり ${formatYen(fee / appointments)}` : ""}`,
+      icon: JapaneseYen,
+      href: "/usage",
+    },
   ];
 
   return (
@@ -57,6 +64,11 @@ export default async function DashboardPage() {
             </div>
             <div className="mt-2 text-2xl font-bold">{k.value}</div>
             <div className="mt-1 text-xs text-slate-500">{k.sub}</div>
+            {"href" in k && k.href && (
+              <Link href={k.href} className="mt-1 inline-block text-xs text-slate-500 hover:underline">
+                月別・メンバー別を見る →
+              </Link>
+            )}
           </div>
         ))}
       </div>

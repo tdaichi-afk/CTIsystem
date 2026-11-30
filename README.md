@@ -55,7 +55,7 @@ cp .env.example .env   # 値を埋める
 
 ### 2. Supabase
 
-1. プロジェクトを作成し、SQL Editor で `supabase/migrations/` の SQL を番号順（`0001_init.sql` → `0002_call_lists.sql` → `0003_callnexus_sync.sql`）に実行（または `supabase db push`）
+1. プロジェクトを作成し、SQL Editor で `supabase/migrations/` の SQL を番号順（`0001_init.sql` → `0002_call_lists.sql` → `0003_callnexus_sync.sql` → `0004_usage_fee.sql`）に実行（または `supabase db push`）
 2. Authentication → Providers で Email を有効化（サインアップは無効化推奨）
 3. Authentication → Users から最初のユーザーを作成 → **最初の1人は自動で管理者**になります。以降のオペレーターはアプリの「設定」から追加します
 4. `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` を `.env` に設定
@@ -101,6 +101,13 @@ Twilio から届くように、ngrok 等で 3000 と 8080 を公開し、`NEXT_P
 6. **通話履歴**（/records）: 条件で絞り込み → 録音再生・CSV 一括ダウンロード・「この条件で再架電タスクを作成」
 
 権限: オペレーターには「スクリプト」「設定」「リスト管理」は表示されず（URL を直接開いてもダッシュボードへ戻ります）、「発信タスク」は自分に割り振られたもの（1人用は担当者本人、グループは所属メンバー）だけが表示されます。DB の RLS でも同じ制限をかけています。
+
+### 利用料金
+
+- 通話ごとの利用料金 ＝ 発信1回あたり ＋ 通話分数（1分単位で切り上げ）× 回線の単価 ＋ AI 区間の分数 × AI の追加単価。単価は「設定 → 利用料金」（管理者）で変更でき、料金は通話が終わった時点の単価で確定します（推定原価とは別。初期値は原価と同じ単価）
+- 「利用料金」画面（/usage）: 月別に、メンバー別・リスト別（カテゴリー ／ リスト名）の発信数・接続数・通話時間・利用料金を表示し、CSV で出力できます。管理者は全員分と推定原価・差額、オペレーターは自分の分だけ
+- ダッシュボードに本日の利用料金、通話履歴・CSV に通話ごとの利用料金を表示
+- CallNexus へ架電結果を送るとき「システム利用料」列として一緒に送ります（CallNexus 側でシステム利用料が「従量」のメンバーの KPI・報酬に反映）
 
 ### CallNexus（架電管理ツール）との連携
 
