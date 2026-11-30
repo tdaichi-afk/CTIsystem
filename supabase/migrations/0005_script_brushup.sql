@@ -29,3 +29,7 @@ revoke all on public.script_brushup_runs from anon;
 
 -- 分析対象の通話を探すための索引
 create index if not exists call_records_script_idx on public.call_records (script_id, started_at desc) where script_id is not null;
+
+-- アポの商談日時（終話後に文字起こしから AI が読み取る）
+alter table public.call_records add column if not exists appointment_at timestamptz;
+alter table public.call_records add column if not exists appointment_note text;

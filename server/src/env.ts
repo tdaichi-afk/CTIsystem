@@ -25,6 +25,7 @@ export const env = {
   byocTrunkSid: process.env.TWILIO_BYOC_TRUNK_SID || "",
   byocSipDomain: process.env.TWILIO_BYOC_SIP_DOMAIN || "",
   deepgramKey: process.env.DEEPGRAM_API_KEY || "",
+  deepgramModel: process.env.DEEPGRAM_MODEL || "nova-3",
   anthropicModel: process.env.ANTHROPIC_MODEL || "claude-haiku-5-5",
   appUrl: (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, ""),
   dialerIntervalMs: Number(process.env.DIALER_INTERVAL_MS || 2000),

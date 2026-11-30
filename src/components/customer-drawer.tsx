@@ -8,7 +8,7 @@ import { AudioPlayer } from "./audio-player";
 import { TranscriptView } from "./transcript-view";
 import { useTwilio } from "./twilio-provider";
 import { AI_MODE_LABELS, CUSTOMER_STATUSES, END_REASON_LABELS, HANDOFF_LABELS, STATUS_LABELS } from "@/lib/constants";
-import { formatDateTime, formatDuration } from "@/lib/utils";
+import { formatAppointment, formatDateTime, formatDuration } from "@/lib/utils";
 import type { CallRecord, Customer, Script } from "@/lib/types";
 
 export function CustomerDrawer({
@@ -209,6 +209,12 @@ export function CustomerDrawer({
                     <div className="space-y-3 border-t bg-slate-50 p-3">
                       <div className="text-xs text-slate-500">引き継ぎ: {HANDOFF_LABELS[r.handoff_status]}</div>
                       <AudioPlayer storageRef={r.recording_url} />
+                      {(r.appointment_at || r.appointment_note) && (
+                        <div className="rounded-md bg-emerald-50 p-2 text-sm text-emerald-900">
+                          <div className="mb-1 text-xs font-semibold text-emerald-700">商談日時（通話から自動で読み取り）</div>
+                          {formatAppointment(r.appointment_at, r.appointment_note)}
+                        </div>
+                      )}
                       {r.ai_summary && (
                         <div className="whitespace-pre-wrap rounded-md bg-white p-2 text-sm">
                           <div className="mb-1 text-xs font-semibold text-slate-500">AI要約</div>

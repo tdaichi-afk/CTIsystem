@@ -2,13 +2,14 @@
 import * as React from "react";
 import { AlertTriangle, Loader2, Sparkles } from "lucide-react";
 import { Badge, Button, Dialog, Select } from "@/components/ui";
-import { proposalProblem } from "@/lib/brushup-apply";
+import { proposalProblem, type NewCardKeys } from "@/lib/brushup-apply";
 import { cn } from "@/lib/utils";
 import type { BrushupProposal, BrushupRun, ScriptFaq, ScriptNode } from "@/lib/types";
 
 const KIND_LABEL: Record<BrushupProposal["kind"], { label: string; className: string }> = {
   add_faq: { label: "よくある質問を追加", className: "bg-indigo-100 text-indigo-800" },
   add_route: { label: "分岐を追加", className: "bg-emerald-100 text-emerald-800" },
+  add_rebuttal: { label: "切り返しを追加", className: "bg-rose-100 text-rose-800" },
   add_keywords: { label: "キーワードを追加", className: "bg-sky-100 text-sky-800" },
   edit_text: { label: "セリフを修正", className: "bg-violet-100 text-violet-800" },
 };
@@ -82,7 +83,20 @@ export function BrushupDialog({
 
   // 結果が出たら、反映できる改善案に最初からチェックを入れる
   const proposals = React.useMemo(() => (run?.status === "done" ? (run.result?.proposals ?? []) : []), [run]);
-  const problems = React.useMemo(() => proposals.map((p) => proposalProblem(p, { nodes, faqs })), [proposals, nodes, faqs]);
+  // 前に並んでいる改善案が作るカード（NEW1 など）は「作る予定」として扱う
+  const problems = React.useMemo(() => {
+    const keys: NewCardKeys = new Map();
+    return proposals.map((p) => {
+      const r = proposalProblem(p, { nodes, faqs }, keys);
+      if (p.new_card_key) keys.set(p.new_card_key, "");
+      return r;
+    });
+  }, [proposals, nodes, faqs]);
+  const newCardName = (key: string | null) => {
+    const p = proposals.find((x) => x.new_card_key === key);
+    return `「${p?.new_card_name ?? p?.label ?? key ?? ""}」（新しいカード）`;
+  };
+  const cardOf = (id: string | null, key: string | null) => (key && !id ? newCardName(key) : nodeName(id));
   React.useEffect(() => {
     setChecked(new Set(proposals.map((_, i) => i).filter((i) => !problems[i])));
     // 結果が変わったときだけ初期化する
@@ -120,15 +134,21 @@ export function BrushupDialog({
   function target(p: BrushupProposal): string {
     switch (p.kind) {
       case "add_faq":
-        return `質問「${p.label ?? p.title}」→ 回答後: ${p.next === "goto_node" ? `カード${nodeName(p.target_node_id)}へ` : NEXT_LABEL[p.next ?? "return_previous"]}`;
+        return `質問「${p.label ?? p.title}」→ 回答後: ${p.next === "goto_node" ? `カード${cardOf(p.target_node_id, p.target_key)}へ` : NEXT_LABEL[p.next ?? "return_previous"]}`;
       case "add_route":
-        return `カード${nodeName(p.node_id)}に「${p.label ?? p.title}」→ ${
-          p.next === "goto_node" ? `カード${nodeName(p.target_node_id)}` : p.next === "new_card" ? `新しいカード「${p.new_card_name ?? p.label ?? ""}」` : NEXT_LABEL[p.next ?? ""] ?? ""
+        return `カード${cardOf(p.node_id, p.node_key)}${p.exit_id ? `のルート「${exitName(p.node_id, p.exit_id)}」の行き先を変更` : `に「${p.label ?? p.title}」`}→ ${
+          p.next === "goto_node"
+            ? `カード${cardOf(p.target_node_id, p.target_key)}`
+            : p.next === "new_card"
+              ? `新しい${p.new_card_type === "hangup" ? "終話" : ""}カード「${p.new_card_name ?? p.label ?? ""}」${p.new_card_tag === "appointment" ? "（アポとして記録）" : ""}`
+              : (NEXT_LABEL[p.next ?? ""] ?? "")
         }`;
+      case "add_rebuttal":
+        return `カード${nodeName(p.node_id)}のお断りルート「${exitName(p.node_id, p.exit_id)}」に切り返しを1回入れる（もう一度断られたら元の行き先へ）`;
       case "add_keywords":
         return p.exit_id ? `カード${nodeName(p.node_id)}のルート「${exitName(p.node_id, p.exit_id)}」` : `よくある質問「${faqName(p.faq_id)}」`;
       case "edit_text":
-        return p.faq_id ? `よくある質問「${faqName(p.faq_id)}」の回答` : `カード${nodeName(p.node_id)}のセリフ`;
+        return p.faq_id ? `よくある質問「${faqName(p.faq_id)}」の回答` : `カード${cardOf(p.node_id, p.node_key)}のセリフ`;
     }
   }
 

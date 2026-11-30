@@ -3,6 +3,7 @@ import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { estimateCostJpy } from "./twilio";
 import { summarizeTranscript } from "./claude";
+import { saveAppointmentFromTranscript } from "./appointment";
 import type { CallRecord } from "./types";
 
 const TERMINAL = new Set(["completed", "busy", "no-answer", "failed", "canceled"]);
@@ -72,9 +73,16 @@ export async function finalizeCall(
       // メディアサーバーの最終文字起こしが書き込まれるのを少し待つ
       await new Promise((r) => setTimeout(r, 4000));
       const { data: latest } = await db.from("call_records").select("transcript_full, ai_summary").eq("id", recordId).maybeSingle();
-      if (!latest || latest.ai_summary) return;
-      const summary = await summarizeTranscript(latest.transcript_full ?? []);
-      if (summary) await db.from("call_records").update({ ai_summary: summary }).eq("id", recordId);
+      if (!latest) return;
+      await Promise.all([
+        (async () => {
+          if (latest.ai_summary) return;
+          const summary = await summarizeTranscript(latest.transcript_full ?? []);
+          if (summary) await db.from("call_records").update({ ai_summary: summary }).eq("id", recordId);
+        })(),
+        // アポになった通話は商談日時を読み取って残す
+        saveAppointmentFromTranscript(db, recordId),
+      ]);
     });
   }
 }

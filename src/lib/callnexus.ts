@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { chunk, fetchAll } from "./filters";
 import { toCsvWithBom } from "./csv";
+import { formatAppointment } from "./utils";
 
 /**
  * CallNexus（架電管理ツール）への架電結果の送信。
@@ -33,6 +34,8 @@ interface RecordRow {
   ai_summary: string | null;
   operator_memo: string | null;
   estimated_cost_jpy: number | null;
+  appointment_at?: string | null;
+  appointment_note?: string | null;
 }
 
 export interface SyncGroupResult {
@@ -91,15 +94,22 @@ export async function syncToCallNexus(db: SupabaseClient, trigger: "cron" | "man
   try {
     if (!callnexusConfigured()) throw new Error("CALLNEXUS_URL と CALLNEXUS_SYNC_TOKEN が設定されていません");
 
-    const records = await fetchAll<RecordRow>((from, to) =>
-      db
-        .from("call_records")
-        .select("id,task_id,customer_id,phone_number,company_name,assigned_operator_id,connection_status,result_status,started_at,ai_summary,operator_memo,estimated_cost_jpy")
-        .is("callnexus_synced_at", null)
-        .not("ended_at", "is", null)
-        .order("started_at", { ascending: true })
-        .range(from, to),
-    );
+    const baseCols = "id,task_id,customer_id,phone_number,company_name,assigned_operator_id,connection_status,result_status,started_at,ai_summary,operator_memo,estimated_cost_jpy";
+    const load = (cols: string) =>
+      fetchAll<RecordRow>((from, to) =>
+        db
+          .from("call_records")
+          .select(cols)
+          .is("callnexus_synced_at", null)
+          .not("ended_at", "is", null)
+          .order("started_at", { ascending: true })
+          .range(from, to),
+      );
+    // 商談日時の列は 0005 で追加。まだ無いときは列なしで送る
+    const records = await load(`${baseCols},appointment_at,appointment_note`).catch((e: Error) => {
+      if (/appointment_(at|note)/.test(e.message)) return load(baseCols);
+      throw e;
+    });
     if (!records.length) {
       await finish({ sent: 0, skipped: 0, detail: [] });
       return { sent: 0, skipped: 0, groups: [] };
@@ -157,7 +167,8 @@ export async function syncToCallNexus(db: SupabaseClient, trigger: "cron" | "man
           const c = customers.get(r.customer_id);
           const cf = c?.custom_fields ?? {};
           const company = r.company_name || c?.company_name || c?.contact_name || `（企業名なし）${r.phone_number}`;
-          const conversation = [r.ai_summary, r.operator_memo ? `メモ: ${r.operator_memo}` : ""].filter(Boolean).join("\n");
+          const appointment = formatAppointment(r.appointment_at, r.appointment_note);
+          const conversation = [appointment ? `商談日時: ${appointment}` : "", r.ai_summary, r.operator_memo ? `メモ: ${r.operator_memo}` : ""].filter(Boolean).join("\n");
           return [
             company,
             pick(cf, ["リスト元", "リストソース"]) || listName,

@@ -17,7 +17,7 @@ import {
   type OnEdgesChange,
   type OnNodesChange,
 } from "@xyflow/react";
-import { ArrowLeft, Headphones, Mic, Pause, Phone, PhoneOff, Play, Plus, Save, Settings2, Sparkles, Star, Trash2, Volume2 } from "lucide-react";
+import { ArrowLeft, Headphones, MessagesSquare, Mic, Pause, Phone, PhoneOff, Play, Plus, Save, Settings2, Sparkles, Star, Trash2, Volume2 } from "lucide-react";
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { Badge, Button, Dialog, Field, Input, Select, Switch, Tabs, Textarea, useToast } from "@/components/ui";
 import { AudioPlayer } from "@/components/audio-player";
@@ -25,6 +25,7 @@ import { DEFAULT_SCRIPT_SETTINGS, NODE_TYPE_LABELS, RESULT_STATUSES, STATUS_LABE
 import { makeNode, newId } from "@/lib/script-defaults";
 import { applyProposals } from "@/lib/brushup-apply";
 import { BrushupDialog } from "./brushup-dialog";
+import { SimulateDialog } from "./simulate-dialog";
 import { cn } from "@/lib/utils";
 import type { BrushupProposal, Script, ScriptExit, ScriptFaq, ScriptNode } from "@/lib/types";
 
@@ -119,6 +120,7 @@ export default function ScriptEditorPage({ params }: { params: Promise<{ id: str
   const [generating, setGenerating] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [brushupOpen, setBrushupOpen] = React.useState(false);
+  const [simulateOpen, setSimulateOpen] = React.useState(false);
   const previewRef = React.useRef<HTMLAudioElement | null>(null);
   const [previewing, setPreviewing] = React.useState(false);
 
@@ -489,6 +491,10 @@ export default function ScriptEditorPage({ params }: { params: Promise<{ id: str
           <Sparkles className="h-4 w-4 text-indigo-600" />
           AIスクリプトブラッシュアップ
         </Button>
+        <Button variant="outline" onClick={() => setSimulateOpen(true)} title="お客様の返事を文字で入れて、どのカードに進むかを確かめます">
+          <MessagesSquare className="h-4 w-4 text-emerald-600" />
+          分岐をテスト
+        </Button>
         <div className="ml-auto flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => addNode("play_audio")}>
             <Plus className="h-3.5 w-3.5" />
@@ -617,6 +623,15 @@ export default function ScriptEditorPage({ params }: { params: Promise<{ id: str
         dirty={dirty}
         onSave={save}
         onApply={applyBrushup}
+      />
+
+      <SimulateDialog
+        open={simulateOpen}
+        onClose={() => setSimulateOpen(false)}
+        scriptId={id}
+        initialNodeId={script.initial_node_id}
+        nodes={nodes}
+        faqs={faqs}
       />
 
       <Dialog

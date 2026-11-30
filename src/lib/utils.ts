@@ -19,6 +19,12 @@ export function formatDateTime(v: string | null | undefined): string {
   return dtf.format(new Date(v));
 }
 
+/** 商談日時の表示（日時が読み取れなかったときは、話された内容を出す） */
+export function formatAppointment(at: string | null | undefined, note: string | null | undefined): string {
+  if (at) return note ? `${formatDateTime(at)}（${note}）` : formatDateTime(at);
+  return note ?? "";
+}
+
 export function formatDuration(sec: number | null | undefined): string {
   const s = Math.max(0, Math.round(sec ?? 0));
   const m = Math.floor(s / 60);

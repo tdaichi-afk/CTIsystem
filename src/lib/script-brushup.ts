@@ -225,18 +225,32 @@ AI が録音音声で話し、相手の反応に応じて分岐し、必要な�
 
 # 改善案の種類（kind）
 - add_faq: よくある質問を追加する。label=質問の題名、keywords=相手が言いそうな言葉、text=回答のセリフ、next=回答後の動き（return_previous / transfer / goto_node / hangup）、goto_node なら target_node に行き先カード。
-- add_route: 既存の音声再生カード（node）に反応ルートを追加する。label=ルート名、keywords、next=行き先（goto_node / transfer / hangup / new_card）。new_card なら新しい音声再生カードを作り、new_card_name と text（そのカードのセリフ）を入れる。新しいカードの後の分岐は、元のカードと同じルートが引き継がれる。
+- add_route: 既存の音声再生カード（node）に反応ルートを追加する。label=ルート名、keywords、next=行き先（goto_node / transfer / hangup / new_card）。new_card なら新しいカードを作り、new_card_name と text（そのカードのセリフ）を入れる。new_card_inherit=true なら新しいカードの後の分岐は元のカードと同じルートを引き継ぐ。false ならルートなしで作り（後の改善案でルートを足す）、想定外の返事はオペレーターへ代わる。new_card_type は通常 play_audio、締めのカードなら hangup。new_card_tag はそのカードに来たら付ける結果（日程確定なら appointment）。exit に既存のルート（N1-E2 など）を指定すると、新しいルートは足さずに、そのルートの行き先を変える（例: 今は代電している「興味あり」を、日程の打診カードへ向ける）。
+- add_rebuttal: 既存のお断りの反応ルート（exit）に、1回だけの切り返しを入れる。text=切り返しのセリフ、new_card_name=カード名。反映すると、そのルートの行き先が新しい切り返しカードに変わる。切り返しカードの後は元のカードと同じルートが引き継がれ、もう一度断られたら元の行き先（終話など）へ進む。「二度とかけないで」「迷惑」のようなはっきりしたお断りは、切り返さずに元の行き先へ進むルートが自動で付く。
 - add_keywords: 既存の反応ルート（exit）かよくある質問（faq）にキーワードを足す。取りこぼしている言い回しがあるとき。
 - edit_text: 既存のカード（node）かよくある質問（faq）のセリフを書き換える。text に書き換え後の全文。
+
+# 断り文句（OUT）への切り返し
+- 通話記録で多いお断り（「忙しい」「間に合ってる」「必要ない」「資料だけ送って」など）ごとに、相手の言葉を受け止めてから、短く価値を伝え、次の一歩（日程の打診や担当者への取り次ぎ）を軽く提案する切り返しを作る。
+- 既存のお断りルートがあるなら add_rebuttal、なければ add_route（next=new_card、new_card_inherit=true）で作る。
+- 切り返しは1回だけ。しつこくしない。うそ・誇張・不安をあおる表現は使わない。
+
+# アポ獲得まで AI で行う流れ
+- 前向きな反応（「詳しく聞きたい」「話を聞いてもいい」など）の後、今は人に代わっているなら、録音カードで日程の確定まで進める流れを提案してよい。既存の前向きなルートがあるなら、add_route の exit にそのルートを指定して行き先を変える。
+- 新しく作るカードには new_card_key に仮の名前（NEW1、NEW2…）を付ける。後の改善案で、そのカードを node_key（対象カード）や target_key（行き先）に指定して、カードをつなげられる。改善案は、作るカードが先に来る順に並べる。
+- 流れの例: 前向きな反応 → NEW1「日程の打診」（例:「今週と来週でしたら、どちらがご都合よろしいですか？」のように2択で聞く）→ NEW2「時間帯の確認」（「午前と午後でしたら」など）→ NEW3「日程の確定」。
+- 流れのカードは new_card_inherit=false にする（元のカードのルートを引き継がない。想定外の返事はオペレーターへ代わる）。
+- 日程の確定カードは new_card_type=hangup、new_card_tag=appointment にし、「ありがとうございます。それではお伝えいただいた日時で承りました。改めて担当よりご連絡いたします。」のように、日時を言い直さない汎用のセリフにする（相手が言った日時は終話後に文字起こしから自動で読み取る）。
+- 相手が具体的な日時を言わない、担当者の確認が必要、条件の相談などは人に代わる（transfer）。
 
 # ルール
 - 根拠は必ず通話記録に置く。evidence_count はその改善案が関係する通話の件数、examples は実際の顧客の発話（そのまま、最大5つ）。記録にない推測だけの改善案は出さない。
 - 回答に使う事実（料金・機能・実績・会社情報など）は、スクリプトか、オペレーターが通話で実際に話した内容だけを使う。それ以外の事実を書く必要があるときは「【要確認：○○】」と書き、needs_fact_check を true にする。事実を作らない。
 - セリフは電話で聞いて分かる丁寧な話し言葉で、1つ120文字以内を目安に短く。誇張や断定的な表現（必ず・絶対・業界No.1など）は使わない。特定商取引法に沿い、断られたら引き下がる。
-- 日程の確定、個別の見積もり、込み入った相談、クレームは人に代わる（transfer）。それ以外で、オペレーターが毎回同じように答えている質問は録音にする。
+- 個別の見積もり、込み入った相談、クレームは人に代わる（transfer）。それ以外で、オペレーターが毎回同じように答えている質問は録音にする。
 - キーワードは短い言葉にする（例:「いくら」「料金」「費用」）。他のルートとぶつかりやすい言葉（「はい」だけ等）は避ける。
-- 参照名（N1、N1-E2、F1）はスクリプトに書かれているものだけを使う。使わない欄は null か空の配列にする。
-- 効果の大きい順に並べ、最大15件まで。効果が小さいものは出さない。
+- 参照名（N1、N1-E2、F1）はスクリプトに書かれているものだけを使う。新しく作るカードは new_card_key の名前（NEW1 など）で参照する。使わない欄は null か空の配列にする。
+- 効果の大きい順に並べ、最大20件まで。効果が小さいものは出さない。
 - summary は管理者向けに日本語で3〜5文。findings は通話記録から分かった重要な傾向（最大6件）。`;
 
 const nullableString = { anyOf: [{ type: "string" }, { type: "null" }] };
@@ -277,24 +291,32 @@ const OUTPUT_SCHEMA = {
           "next",
           "target_node",
           "new_card_name",
+          "new_card_key",
+          "new_card_type",
+          "new_card_tag",
+          "new_card_inherit",
         ],
         properties: {
-          kind: { type: "string", enum: ["add_faq", "add_route", "add_keywords", "edit_text"] },
+          kind: { type: "string", enum: ["add_faq", "add_route", "add_rebuttal", "add_keywords", "edit_text"] },
           title: { type: "string", description: "改善案の短い見出し" },
           reason: { type: "string", description: "なぜ必要か（通話記録の根拠）" },
           evidence_count: { type: "integer" },
           examples: { type: "array", items: { type: "string" } },
           expected_effect: { type: "string", description: "期待される効果（引き継ぎが減る、切られにくくなる等）" },
           needs_fact_check: { type: "boolean" },
-          node: { ...nullableString, description: "対象カードの参照名（N1 など）" },
+          node: { ...nullableString, description: "対象カードの参照名（N1、または新しく作るカードの NEW1 など）" },
           exit: { ...nullableString, description: "対象の反応ルートの参照名（N1-E2 など）" },
           faq: { ...nullableString, description: "対象のよくある質問の参照名（F1 など）" },
           label: nullableString,
           keywords: { type: "array", items: { type: "string" } },
           text: nullableString,
           next: { anyOf: [{ type: "string", enum: ["return_previous", "transfer", "hangup", "goto_node", "new_card"] }, { type: "null" }] },
-          target_node: { ...nullableString, description: "行き先カードの参照名（next が goto_node のとき）" },
+          target_node: { ...nullableString, description: "行き先カードの参照名（next が goto_node のとき。新しく作るカードなら NEW1 など）" },
           new_card_name: nullableString,
+          new_card_key: { ...nullableString, description: "新しく作るカードの仮の名前（NEW1 など）" },
+          new_card_type: { anyOf: [{ type: "string", enum: ["play_audio", "hangup"] }, { type: "null" }] },
+          new_card_tag: { anyOf: [{ type: "string", enum: ["appointment", "callback", "send_materials", "absent", "ng"] }, { type: "null" }] },
+          new_card_inherit: { type: "boolean", description: "true: 元のカードの反応ルートを引き継ぐ／false: 引き継がず、想定外はオペレーターへ" },
         },
       },
     },
@@ -318,12 +340,19 @@ interface RawProposal {
   next: BrushupNext | null;
   target_node: string | null;
   new_card_name: string | null;
+  new_card_key: string | null;
+  new_card_type: "play_audio" | "hangup" | null;
+  new_card_tag: BrushupProposal["new_card_tag"];
+  new_card_inherit: boolean;
 }
 
 const clean = (s: unknown) => (typeof s === "string" ? s.trim() : "");
 const words = (a: unknown) => (Array.isArray(a) ? [...new Set(a.map(clean).filter(Boolean))].slice(0, 20) : []);
 
 /** AI の参照名を UUID に戻す。見つからない参照は null にする（画面で「反映できない」と表示） */
+const NEW_KEY = /^NEW\d+$/i;
+const key = (s: string | null) => (s && NEW_KEY.test(s.trim()) ? s.trim().toUpperCase() : null);
+
 function resolve(p: RawProposal, r: RefMap): BrushupProposal {
   const exit = p.exit ? r.exitId.get(p.exit.trim()) : undefined;
   return {
@@ -343,6 +372,12 @@ function resolve(p: RawProposal, r: RefMap): BrushupProposal {
     next: p.next ?? null,
     target_node_id: (p.target_node ? r.nodeId.get(p.target_node.trim()) : undefined) ?? null,
     new_card_name: clean(p.new_card_name) || null,
+    new_card_key: key(p.new_card_key),
+    node_key: key(p.node),
+    target_key: key(p.target_node),
+    new_card_type: p.new_card_type === "hangup" ? "hangup" : p.new_card_type === "play_audio" ? "play_audio" : null,
+    new_card_tag: p.new_card_tag ?? null,
+    new_card_inherit: p.new_card_inherit !== false,
   };
 }
 
@@ -399,6 +434,6 @@ export async function analyzeCalls(input: {
   return {
     summary: clean(parsed.summary),
     findings: (parsed.findings ?? []).map((f) => ({ title: clean(f.title), detail: clean(f.detail) })).filter((f) => f.title),
-    proposals: (parsed.proposals ?? []).slice(0, 15).map((p) => resolve(p, refs)),
+    proposals: (parsed.proposals ?? []).slice(0, 20).map((p) => resolve(p, refs)),
   };
 }

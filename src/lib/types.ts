@@ -158,13 +158,16 @@ export interface CallRecord {
   operator_memo: string | null;
   started_at: string;
   ended_at: string | null;
+  /** アポの商談日時（終話後に文字起こしから AI が読み取る） */
+  appointment_at?: string | null;
+  appointment_note?: string | null;
 }
 
 /* ------------------------------------------------------------------ */
 /* AIスクリプトブラッシュアップ                                           */
 /* ------------------------------------------------------------------ */
 
-export type BrushupProposalKind = "add_faq" | "add_route" | "add_keywords" | "edit_text";
+export type BrushupProposalKind = "add_faq" | "add_route" | "add_rebuttal" | "add_keywords" | "edit_text";
 export type BrushupNext = "return_previous" | "transfer" | "hangup" | "goto_node" | "new_card";
 
 /** AI が出した改善案1件（id 類はサーバーで実際の UUID に置き換え済み。見つからないものは null） */
@@ -185,6 +188,16 @@ export interface BrushupProposal {
   next: BrushupNext | null;
   target_node_id: string | null;
   new_card_name: string | null;
+  /** 新しいカードの仮の名前（NEW1 など）。後の改善案の node_key / target_key から参照する */
+  new_card_key: string | null;
+  /** 対象カード・行き先カードが、この結果の中で新しく作るカードのとき（NEW1 など） */
+  node_key: string | null;
+  target_key: string | null;
+  new_card_type: "play_audio" | "hangup" | null;
+  /** 新しいカードに来たら付けるステータス（日程確定カードなら appointment） */
+  new_card_tag: "appointment" | "callback" | "send_materials" | "absent" | "ng" | null;
+  /** true: 元のカードと同じ反応ルートを引き継ぐ（切り返し向け）／ false: ルートなし・想定外はオペレーターへ（アポ獲得の流れ向け） */
+  new_card_inherit: boolean;
 }
 
 export interface BrushupResult {
