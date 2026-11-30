@@ -71,7 +71,8 @@ cp .env.example .env   # 値を埋める
 ### 4. 音声・AI
 
 - `ELEVENLABS_API_KEY`: ボイス一覧（クローン音声含む）と TTS（`eleven_multilingual_v2`、`ulaw_8000`）
-- `DEEPGRAM_API_KEY`: リアルタイム文字起こし（日本語）。WebSocket API を直接利用。モデルは `DEEPGRAM_MODEL`（既定 `nova-3`）。nova-3 ではスクリプトの反応ルート・よくある質問のキーワード（最大50語）を「聞き取りやすくする言葉」（keyterm）として渡します。nova-3 に接続できなかったときは自動で nova-2 につなぎ直します
+- 音声認識（リアルタイム文字起こし・日本語）: 既定は **ElevenLabs Scribe**（`STT_PROVIDER=elevenlabs`、`server/` に `ELEVENLABS_API_KEY` が必要。音声の読み上げと同じキー）。モデルは `ELEVENLABS_STT_MODEL`（既定 `scribe_v3_live`。話の内容から話し終わりを予測する。`scribe_v2_realtime` にすると無音の長さで区切る）、無音で区切る秒数は `ELEVENLABS_VAD_SILENCE_SECS`（既定 0.4）。電話の音声（8kHz μ-law）をそのまま 0.1 秒ずつ送り、スクリプトの反応ルート・よくある質問のキーワード（最大50語）を「聞き取りやすくする言葉」（keyterms）として渡します。音声は米国で処理されます（地域を変えるときは `ELEVENLABS_STT_URL`）
+- `DEEPGRAM_API_KEY`（任意・予備）: ElevenLabs に接続できない・始められないときに自動で切り替える先。`STT_PROVIDER=deepgram` で最初から Deepgram にもできます。モデルは `DEEPGRAM_MODEL`（既定 `nova-3`、接続できなければ nova-2）
 - `ANTHROPIC_API_KEY`: 分岐判定（キーワードで決まらない時のみ）と終話後要約。モデルは `ANTHROPIC_MODEL`（既定 `claude-haiku-5-5`）
 
 ### 5. 起動（開発）
@@ -86,7 +87,7 @@ Twilio から届くように、ngrok 等で 3000 と 8080 を公開し、`NEXT_P
 ### 6. デプロイ
 
 - **Web**: Vercel 等。環境変数は `.env.example` の全項目
-- **server/**: 常時起動できる環境（Fly.io / Railway / Cloud Run の min-instances=1 / VPS）。`server/Dockerfile` を利用できます。必要な環境変数: Supabase（URL・service role）、Twilio（SID・Token・番号・BYOC）、`DEEPGRAM_API_KEY`、`ANTHROPIC_API_KEY`、`NEXT_PUBLIC_APP_URL`、`PORT`。ダイヤラーを止めたいインスタンスは `DISABLE_DIALER=true`
+- **server/**: 常時起動できる環境（Fly.io / Railway / Cloud Run の min-instances=1 / VPS）。`server/Dockerfile` を利用できます。必要な環境変数: Supabase（URL・service role）、Twilio（SID・Token・番号・BYOC）、`ELEVENLABS_API_KEY`（音声認識）、`DEEPGRAM_API_KEY`（任意・予備）、`ANTHROPIC_API_KEY`、`NEXT_PUBLIC_APP_URL`、`PORT`。ダイヤラーを止めたいインスタンスは `DISABLE_DIALER=true`
 - ダイヤラーは1インスタンスで動かしてください（複数起動してもリード確保は排他ですが、同時発信数の計算が重複します）
 
 ---

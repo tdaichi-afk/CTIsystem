@@ -15,6 +15,7 @@ const FALLBACK_MODEL = "nova-2";
  * モデルは DEEPGRAM_MODEL（既定 nova-3）。nova-3 ではスクリプトのキーワードを「聞き取りやすくする言葉」（keyterm）として渡す。
  */
 export class DeepgramStream {
+  // 共通の入口は stt.ts（既定は ElevenLabs Scribe、使えないときにこのクラスに切り替える）
   private ws: WebSocket | null = null;
   private queue: Buffer[] = [];
   private keepAlive: NodeJS.Timeout | null = null;
@@ -110,11 +111,3 @@ export class DeepgramStream {
   }
 }
 
-/**
- * スクリプトの反応ルート・よくある質問のキーワードから、聞き取りやすくする言葉を選ぶ。
- * 長い（具体的な）言葉を優先し、最大 50 語。
- */
-export function pickKeyterms(words: (string | null | undefined)[]): string[] {
-  const uniq = [...new Set(words.map((w) => (w ?? "").trim()).filter((w) => w.length >= 2 && w.length <= 20))];
-  return uniq.sort((a, b) => b.length - a.length).slice(0, 50);
-}

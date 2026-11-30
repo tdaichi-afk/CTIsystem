@@ -1,7 +1,7 @@
 import type { Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { appendTranscript, db } from "./supabase.js";
-import { DeepgramStream, pickKeyterms, type DgTranscript } from "./deepgram.js";
+import { createStt, pickKeyterms, type SttStream, type SttTranscript as DgTranscript } from "./stt.js";
 import { CallBroadcaster } from "./realtime.js";
 import { classifyWithClaude, isRobotPhrase, matchExit, matchFaq, type ScriptExit, type ScriptFaq } from "./branching.js";
 import { hangupCall } from "./twilio.js";
@@ -86,12 +86,12 @@ class AiCallSession {
   private noResponseTimer: NodeJS.Timeout | null = null;
   private aiLimitTimer: NodeJS.Timeout | null = null;
   private totalLimitTimer: NodeJS.Timeout | null = null;
-  private dg: DeepgramStream;
+  private dg: SttStream;
   private bc: CallBroadcaster | null = null;
   private endedByUs = false;
 
   constructor(private readonly ws: WebSocket) {
-    this.dg = new DeepgramStream({
+    this.dg = createStt({
       onTranscript: (t) => this.onTranscript(t),
       onUtteranceEnd: () => this.flushUtterance(),
       onSpeechStarted: () => {
@@ -469,7 +469,7 @@ class AiCallSession {
 class MonitorSession {
   private recordId = "";
   private bc: CallBroadcaster | null = null;
-  private streams: Record<"inbound" | "outbound", { dg: DeepgramStream; role: "customer" | "operator"; buf: string }> | null = null;
+  private streams: Record<"inbound" | "outbound", { dg: SttStream; role: "customer" | "operator"; buf: string }> | null = null;
 
   start(msg: NonNullable<TwilioMessage["start"]>) {
     this.recordId = msg.customParameters?.recordId ?? "";
@@ -480,7 +480,7 @@ class MonitorSession {
       const s = {
         role,
         buf: "",
-        dg: new DeepgramStream({
+        dg: createStt({
           onTranscript: (t) => {
             if (t.text) this.bc?.send("interim", { role, text: s.buf + t.text, final: t.isFinal });
             if (t.isFinal && t.text) s.buf += t.text;
