@@ -1,0 +1,29 @@
+# Fly.io 設定（server/ ディレクトリから `fly deploy` を実行）
+# 音声中継（WebSocket）とダイヤラーは常時起動が必要なため、自動停止を無効化し1台を維持します。
+app = "ctisystem-voice"
+primary_region = "nrt"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  NODE_ENV = "production"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
