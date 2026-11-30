@@ -1,19 +1,21 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, Users, Workflow, ListChecks, Headphones, FileAudio, Settings, LogOut, Circle } from "lucide-react";
+import { BarChart3, Users, Workflow, ListChecks, Headphones, FileAudio, Settings, LogOut, Circle, FolderInput } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { useTwilio } from "./twilio-provider";
 
+// adminOnly のメニューはオペレーター権限では表示しない（ページ側でも管理者以外はリダイレクト）
 const NAV = [
   { href: "/", label: "ダッシュボード", icon: BarChart3 },
   { href: "/customers", label: "顧客管理・再架電", icon: Users },
-  { href: "/scripts", label: "スクリプト", icon: Workflow },
+  { href: "/lists", label: "リスト管理・割り振り", icon: FolderInput, adminOnly: true },
+  { href: "/scripts", label: "スクリプト", icon: Workflow, adminOnly: true },
   { href: "/tasks", label: "発信タスク", icon: ListChecks },
   { href: "/operator", label: "オペレーター", icon: Headphones },
   { href: "/records", label: "通話履歴", icon: FileAudio },
-  { href: "/settings", label: "設定", icon: Settings },
+  { href: "/settings", label: "設定", icon: Settings, adminOnly: true },
 ];
 
 export function Sidebar() {
@@ -34,7 +36,7 @@ export function Sidebar() {
         <div className="mt-0.5 text-xs text-slate-500">AIハイブリッド × 人間直接 × CRM</div>
       </div>
       <nav className="flex-1 space-y-0.5 px-2">
-        {NAV.map((n) => {
+        {NAV.filter((n) => !n.adminOnly || user.role === "admin").map((n) => {
           const active = n.href === "/" ? pathname === "/" : pathname.startsWith(n.href);
           const Icon = n.icon;
           return (

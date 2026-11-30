@@ -114,6 +114,14 @@ export interface CallTask {
   status: "draft" | "running" | "paused" | "archived";
   start_at: string | null;
   end_at: string | null;
+  list_id?: string | null;
+  created_at: string;
+}
+
+export interface CallList {
+  id: string;
+  name: string;
+  created_by: string | null;
   created_at: string;
 }
 

@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { getServerSupabase } from "./supabase/server";
 import { getAdminSupabase } from "./supabase/admin";
 import type { AppUser } from "./types";
@@ -44,4 +45,12 @@ export async function requireUser(opts?: { admin?: boolean }): Promise<{ user: A
     return { response: NextResponse.json({ error: "管理者権限が必要です" }, { status: 403 }) };
   }
   return { user: state.user };
+}
+
+/** 管理者専用ページ（Server Component / layout）用: オペレーターはダッシュボードへ戻す */
+export async function requireAdminPage(): Promise<AppUser> {
+  const state = await getAuthState();
+  if (!state.ok) redirect(`/login?reason=${state.reason}`);
+  if (state.user.role !== "admin") redirect("/");
+  return state.user;
 }
