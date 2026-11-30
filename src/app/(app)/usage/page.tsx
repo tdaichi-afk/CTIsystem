@@ -8,8 +8,8 @@ import { formatYen } from "@/lib/utils";
 import { toCsvWithBom } from "@/lib/csv";
 import type { AppUser } from "@/lib/types";
 
-type Row = { user_id: string | null; list_id: string | null; calls: number; connected: number; talk_sec: number; usage_fee: number; cost: number | null };
-type Agg = { key: string; label: string; calls: number; connected: number; talk_sec: number; usage_fee: number; cost: number };
+type Row = { user_id: string | null; list_id: string | null; calls: number; connected: number; talk_sec: number; usage_fee: number };
+type Agg = { key: string; label: string; calls: number; connected: number; talk_sec: number; usage_fee: number };
 
 /** 日本時間の月 "YYYY-MM" → [月初, 翌月初) の ISO */
 function monthRange(ym: string): [string, string] {
@@ -25,12 +25,11 @@ function aggregate(rows: Row[], keyOf: (r: Row) => string, labelOf: (k: string) 
   const m = new Map<string, Agg>();
   for (const r of rows) {
     const k = keyOf(r);
-    const a = m.get(k) ?? { key: k, label: labelOf(k), calls: 0, connected: 0, talk_sec: 0, usage_fee: 0, cost: 0 };
+    const a = m.get(k) ?? { key: k, label: labelOf(k), calls: 0, connected: 0, talk_sec: 0, usage_fee: 0 };
     a.calls += Number(r.calls);
     a.connected += Number(r.connected);
     a.talk_sec += Number(r.talk_sec);
     a.usage_fee += Number(r.usage_fee);
-    a.cost += Number(r.cost ?? 0);
     m.set(k, a);
   }
   return [...m.values()].sort((a, b) => b.usage_fee - a.usage_fee);
@@ -76,8 +75,8 @@ export default function UsagePage() {
   const total = aggregate(rows, () => "all", () => "合計")[0];
 
   function download() {
-    const headers = ["月", "区分", "名前", "発信数", "接続数", "通話時間(分)", "利用料金(円)", ...(isAdmin ? ["推定原価(円)"] : [])];
-    const line = (kind: string, a: Agg) => [month, kind, a.label, a.calls, a.connected, Math.ceil(a.talk_sec / 60), Math.round(a.usage_fee), ...(isAdmin ? [Math.round(a.cost)] : [])];
+    const headers = ["月", "区分", "名前", "発信数", "接続数", "通話時間(分)", "利用料金(円)"];
+    const line = (kind: string, a: Agg) => [month, kind, a.label, a.calls, a.connected, Math.ceil(a.talk_sec / 60), Math.round(a.usage_fee)];
     const csv = toCsvWithBom(headers, [...byUser.map((a) => line("メンバー", a)), ...(isAdmin ? byList.map((a) => line("リスト", a)) : [])]);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -97,8 +96,6 @@ export default function UsagePage() {
             <th className="text-right">接続数</th>
             <th className="text-right">通話時間</th>
             <th className="text-right">利用料金</th>
-            {isAdmin && <th className="text-right">推定原価</th>}
-            {isAdmin && <th className="text-right">差額</th>}
           </tr>
         </thead>
         <tbody>
@@ -109,13 +106,11 @@ export default function UsagePage() {
               <td className="text-right">{a.connected.toLocaleString()}</td>
               <td className="text-right">{minutes(a.talk_sec)}</td>
               <td className="text-right font-semibold">{formatYen(a.usage_fee)}</td>
-              {isAdmin && <td className="text-right text-slate-500">{formatYen(a.cost)}</td>}
-              {isAdmin && <td className="text-right text-emerald-700">{formatYen(a.usage_fee - a.cost)}</td>}
             </tr>
           ))}
           {data.length === 0 && (
             <tr>
-              <td colSpan={7} className="py-8 text-center text-slate-400">
+              <td colSpan={5} className="py-8 text-center text-slate-400">
                 この月の通話はありません
               </td>
             </tr>
@@ -131,7 +126,7 @@ export default function UsagePage() {
         title="利用料金"
         description={
           isAdmin
-            ? "通話ごとの利用料金を月別にメンバー・リストで集計します。単価は「設定 → 利用料金」で変更できます。"
+            ? "通話ごとの利用料金（推定通話原価）を月別にメンバー・リストで集計します。"
             : "あなたが発信・通話した分の利用料金です。"
         }
         actions={

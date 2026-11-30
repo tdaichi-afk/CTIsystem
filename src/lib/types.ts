@@ -152,7 +152,6 @@ export interface CallRecord {
   duration_sec: number;
   operator_talk_sec: number;
   estimated_cost_jpy: number;
-  usage_fee_jpy: number | null;
   recording_url: string | null;
   transcript_full: TranscriptEntry[];
   ai_summary: string | null;

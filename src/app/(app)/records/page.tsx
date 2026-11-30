@@ -188,7 +188,6 @@ export default function RecordsPage() {
               <th>結果</th>
               <th className="text-right">通話</th>
               <th className="text-right">利用料金</th>
-              <th className="text-right">原価</th>
               <th>録音</th>
             </tr>
           </thead>
@@ -209,8 +208,7 @@ export default function RecordsPage() {
                   <StatusBadge status={r.result_status} />
                 </td>
                 <td className="text-right text-xs">{formatDuration(r.duration_sec)}</td>
-                <td className="text-right text-xs font-medium">{r.usage_fee_jpy == null ? "—" : formatYen(r.usage_fee_jpy)}</td>
-                <td className="text-right text-xs text-slate-500">{formatYen(r.estimated_cost_jpy)}</td>
+                <td className="text-right text-xs">{formatYen(r.estimated_cost_jpy)}</td>
                 <td onClick={(e) => e.stopPropagation()}>
                   <AudioPlayer storageRef={r.recording_url} compact />
                 </td>
@@ -252,7 +250,7 @@ export default function RecordsPage() {
               <div>引き継ぎ: {HANDOFF_LABELS[detail.handoff_status]}</div>
               <div>通話時間: {formatDuration(detail.duration_sec)}（うちオペレーター {formatDuration(detail.operator_talk_sec)}）</div>
               <div>
-                利用料金: {detail.usage_fee_jpy == null ? "—" : formatYen(detail.usage_fee_jpy)}（推定原価 {formatYen(detail.estimated_cost_jpy)}）
+                利用料金: {formatYen(detail.estimated_cost_jpy)}
               </div>
               <div className="col-span-2 flex items-center gap-2">
                 結果: <StatusBadge status={detail.result_status} />

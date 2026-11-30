@@ -99,21 +99,3 @@ export function addDialClients(
     c.parameter({ name: "recordId", value: recordId });
   }
 }
-
-export interface BillingRates {
-  per_call_jpy: number;
-  per_min_pstn_jpy: number;
-  per_min_byoc_jpy: number;
-  per_min_ai_jpy: number;
-}
-
-/** 利用料金（円）: 発信1回あたり ＋ 通話分数（1分単位で切り上げ）× 回線の単価 ＋ AI 区間の分数 × AI 単価 */
-export function usageFeeJpy(
-  rates: BillingRates,
-  opts: { durationSec: number; carrierMode: string | null; aiMode: string; aiSec?: number },
-): number {
-  const perMin = opts.carrierMode === "byoc_sip" && process.env.TWILIO_USE_BYOC === "true" ? rates.per_min_byoc_jpy : rates.per_min_pstn_jpy;
-  let fee = Number(rates.per_call_jpy) + Math.ceil(Math.max(0, opts.durationSec) / 60) * Number(perMin);
-  if (opts.aiMode === "ai_hybrid") fee += Math.ceil(Math.max(0, opts.aiSec ?? opts.durationSec) / 60) * Number(rates.per_min_ai_jpy);
-  return Math.round(fee * 100) / 100;
-}

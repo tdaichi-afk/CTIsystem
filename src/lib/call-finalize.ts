@@ -1,7 +1,7 @@
 import "server-only";
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { estimateCostJpy, usageFeeJpy, type BillingRates } from "./twilio";
+import { estimateCostJpy } from "./twilio";
 import { summarizeTranscript } from "./claude";
 import type { CallRecord } from "./types";
 
@@ -13,7 +13,7 @@ export function isTerminal(status: string): boolean {
 
 /**
  * 通話終了時の共通処理:
- * call_records（終了理由・通話秒数・原価・利用料金）、task_leads、customers（latest_status・架電回数・最終架電日時）を同期し、
+ * call_records（終了理由・通話秒数・原価）、task_leads、customers（latest_status・架電回数・最終架電日時）を同期し、
  * 文字起こしがあれば終話後に AI 要約を保存する。
  */
 export async function finalizeCall(
@@ -40,9 +40,6 @@ export async function finalizeCall(
   // AI 区間の秒数: オペレーター通話以外
   const aiSec = rec.ai_mode === "ai_hybrid" ? Math.max(0, durationSec - (rec.operator_talk_sec || 0)) : 0;
   const cost = estimateCostJpy({ durationSec, carrierMode: rec.carrier_mode, aiMode: rec.ai_mode, aiSec });
-  // 利用料金は終話時点の単価で確定（billing_settings が無い＝0004 未実行なら保存しない）
-  const { data: rates } = await db.from("billing_settings").select("*").eq("id", 1).maybeSingle();
-  const fee = rates ? usageFeeJpy(rates as BillingRates, { durationSec, carrierMode: rec.carrier_mode, aiMode: rec.ai_mode, aiSec }) : null;
 
   const endedAt = new Date().toISOString();
   const { data: updated } = await db
@@ -54,7 +51,6 @@ export async function finalizeCall(
       end_reason: endReason,
       result_status: resultStatus,
       estimated_cost_jpy: cost,
-      ...(fee !== null ? { usage_fee_jpy: fee } : {}),
       handoff_status: rec.handoff_status === "triggered_unanswered" ? "transfer_failed" : rec.handoff_status,
     })
     .eq("id", recordId)
