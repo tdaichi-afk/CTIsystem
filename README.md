@@ -137,9 +137,9 @@ Twilio から届くように、ngrok 等で 3000 と 8080 を公開し、`NEXT_P
 - **架電結果を送る（毎日21時・自動）**: Vercel Cron（`vercel.json`、`0 12 * * *` UTC = 21:00 JST）が `/api/cron/callnexus-sync` を呼び、未送信の終話済み通話を CallNexus に送ります。CallNexus 側でアポ・KPI が更新されます。送った通話には送信日時を記録し、二重に送りません。/lists の「今すぐ送信」で手動送信も可能
   - ステータスの対応: 不在→不在、担当者不在→担当者不在、資料送付→資料送付、再架電→再架電、アポ→アポ、NG→NG（結果未登録は、つながった通話＝再架電／つながらない通話＝不在）
   - CallNexus の「サービス」は、リストごとに /lists の「CallNexus サービス ✎」で設定（未設定なら `CALLNEXUS_DEFAULT_SERVICE`。どちらもなければ送信を保留）
-- **リスト連携（CallNexus → CTIsystem）**: CallNexus のアプローチリストで絞り込み、「CTIへ連携」でカテゴリー（初期値はクライアント名）とリスト名をつけて送ると、ここに未割り振りのリストとして追加されます（受け口 `POST /api/integrations/callnexus/lists`、`CALLNEXUS_SYNC_TOKEN` で認証）。ステータスや NG 設定での自動の除外はしません（CallNexus 側で絞り込んでから送る運用）。CallNexus の最終架電日はクーリングに反映
+- **リスト連携（CallNexus → CTIsystem）**: CallNexus のアプローチリストで絞り込み、「CallSyncへ連携」でカテゴリー（初期値はクライアント名）とリスト名をつけて送ると、ここに未割り振りのリストとして追加されます。CallNexus に入っている項目（法人番号・資本金・市区町村・エリアランク・最新ステータス・NG理由・架電回数・架電履歴・会話内容・AI判定など）は顧客詳細のカスタム項目に入ります（受け口 `POST /api/integrations/callnexus/lists`、`CALLNEXUS_SYNC_TOKEN` で認証）。ステータスや NG 設定での自動の除外はしません（CallNexus 側で絞り込んでから送る運用）。CallNexus の最終架電日はクーリングに反映
 - **リスト管理の並び**: カテゴリー → リスト名の順に表示。カテゴリーは CSV アップロード時や「✎」で設定でき、空欄は「未分類」
-- **CallNexus反映ボタン**（/lists、管理者のみ）: CallNexus のオペレーター（アカウントに紐付いた有効な人）と、メールアドレス → 名前の順で照合し、CTIsystem の表示名を CallNexus の名前にそろえます（送った架電結果の担当者が CallNexus の KPI に紐付くように）。いない人はメールアドレスがあればオペレーターとして作成し、仮パスワードを一度だけ表示します
+- **CallSync から CallNexus のデータは読みに行きません**。CallNexus → CallSync はリスト連携（CallNexus のボタン）、CallSync → CallNexus は架電結果の送信だけです。担当者を CallNexus の KPI に紐付けるには、CallSync のメンバー名を CallNexus のオペレーター名と同じにしてください
 - 環境変数: `CALLNEXUS_URL`、`CALLNEXUS_SYNC_TOKEN`（CallNexus の `CTI_SYNC_TOKEN` と同じ値・32文字以上）、`CALLNEXUS_DEFAULT_SERVICE`（任意）、`CRON_SECRET`（Vercel が Cron 呼び出し時に付けるトークン）
 
 CSV の列: `電話番号`（必須）、`会社名`、`担当者`。他の列は顧客のカスタム項目として保存。UTF-8 / Shift_JIS 対応。

@@ -1,6 +1,6 @@
 "use client";
 import * as React from "react";
-import { ArrowRightLeft, DownloadCloud, Pencil, RefreshCw, Shuffle, Trash2, Upload, Users } from "lucide-react";
+import { ArrowRightLeft, Pencil, RefreshCw, Shuffle, Trash2, Upload, Users } from "lucide-react";
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { Badge, Button, Card, Dialog, Field, Input, PageHeader, Select, Switch, Table, useToast } from "@/components/ui";
 import { cn, formatDateTime } from "@/lib/utils";
@@ -32,15 +32,6 @@ type SyncRun = {
 };
 type ListWithService = CallList & { callnexus_service?: string | null; callnexus_export_id?: string | null; category?: string | null };
 const NO_CATEGORY = "未分類";
-/** 「CallNexus反映」の結果（src/lib/callnexus-pull.ts の PullResult と同じ形） */
-type PullResult = {
-  members: {
-    renamed: { from: string; to: string }[];
-    linked: number;
-    created: { name: string; email: string; password: string }[];
-    skipped: { name: string; reason: string }[];
-  };
-};
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "—");
 
 export default function ListsPage() {
@@ -49,8 +40,6 @@ export default function ListsPage() {
   const [lastRun, setLastRun] = React.useState<SyncRun | null>(null);
   const [pendingSync, setPendingSync] = React.useState(0);
   const [syncing, setSyncing] = React.useState(false);
-  const [pulling, setPulling] = React.useState(false);
-  const [pullResult, setPullResult] = React.useState<PullResult | null>(null);
   const [serviceList, setServiceList] = React.useState<ListWithService | null>(null);
   const [stats, setStats] = React.useState<Stats>({});
   const [metrics, setMetrics] = React.useState<Record<string, Metrics>>({});
@@ -109,19 +98,6 @@ export default function ListsPage() {
     void load();
   }
 
-  async function pullNow() {
-    setPulling(true);
-    try {
-      const res = await fetch("/api/callnexus/pull", { method: "POST" });
-      const j = await res.json().catch(() => ({ error: "反映に失敗しました" }));
-      if (!res.ok) toast(j.error ?? "反映に失敗しました", "error");
-      else setPullResult(j as PullResult);
-    } finally {
-      setPulling(false);
-      void load();
-    }
-  }
-
   const userName = (id: string) => users.find((u) => u.id === id)?.name ?? "（削除済み）";
   // カテゴリー（クライアントなど）→ リスト名の順に並べる。未分類は最後
   const groups = React.useMemo(() => {
@@ -151,7 +127,7 @@ export default function ListsPage() {
       <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="text-sm">
           <div className="font-medium">
-            CallNexus 連携 <span className="ml-1 text-xs font-normal text-slate-500">毎日21時に、その日までの未送信の架電結果を自動で送信します</span>
+            CallNexus 連携 <span className="ml-1 text-xs font-normal text-slate-500">毎日21時に、その日までの未送信の架電結果を自動で送信します（リストは CallNexus の「CallSyncへ連携」で送られてきます）</span>
           </div>
           <div className="mt-1 text-xs text-slate-600">
             未送信 <span className="font-semibold">{pendingSync.toLocaleString()}</span> 件
@@ -173,17 +149,12 @@ export default function ListsPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={pullNow} disabled={pulling || syncing} title="CallNexus のメンバー名を CTIsystem にそろえます（リストは CallNexus の「CTIへ連携」で送られてきます）">
-            <DownloadCloud className={cn("h-3.5 w-3.5", pulling && "animate-pulse")} />
-            {pulling ? "反映中…" : "CallNexus反映"}
-          </Button>
-          <Button size="sm" variant="outline" onClick={syncNow} disabled={syncing || pulling}>
+          <Button size="sm" variant="outline" onClick={syncNow} disabled={syncing}>
             <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} />
             {syncing ? "送信中…" : "今すぐ送信"}
           </Button>
         </div>
       </Card>
-      <PullResultDialog result={pullResult} onClose={() => setPullResult(null)} />
 
       <Card>
         <Table>
@@ -757,68 +728,6 @@ function ServiceDialog({ list, onClose, onSaved }: { list: ListWithService | nul
         <Field label="CallNexus のサービス名" hint="CallNexus の「サービス管理」に登録した名前と同じにしてください。未設定のリストの架電結果は送信を保留します">
           <Input value={value} onChange={(e) => setValue(e.target.value)} placeholder="例: 業務効率化SaaS" />
         </Field>
-      </div>
-    </Dialog>
-  );
-}
-
-function PullResultDialog({ result, onClose }: { result: PullResult | null; onClose: () => void }) {
-  if (!result) return null;
-  const { members } = result;
-  return (
-    <Dialog open={!!result} onClose={onClose} title="CallNexus反映の結果" wide footer={<Button onClick={onClose}>閉じる</Button>}>
-      <div className="space-y-4 text-sm">
-        <section>
-          <h3 className="mb-1 font-medium">メンバー</h3>
-          <p className="text-slate-600">
-            名前をそろえた {members.renamed.length} 人 ・ 新しく紐付けた {members.linked} 人 ・ 新規作成 {members.created.length} 人
-            {members.skipped.length > 0 && <> ・ 取り込めなかった {members.skipped.length} 人</>}
-          </p>
-          {members.renamed.length > 0 && (
-            <ul className="mt-1 list-disc pl-5 text-slate-600">
-              {members.renamed.map((r) => (
-                <li key={r.from + r.to}>
-                  {r.from} → <span className="font-medium text-slate-900">{r.to}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {members.created.length > 0 && (
-            <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-3">
-              <p className="mb-2 text-xs text-amber-800">
-                新しく作成したオペレーターの仮パスワードです。この画面を閉じると二度と表示されません。本人に伝え、ログイン後に変更してもらってください。
-              </p>
-              <Table>
-                <thead>
-                  <tr>
-                    <th>名前</th>
-                    <th>メールアドレス</th>
-                    <th>仮パスワード</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {members.created.map((c) => (
-                    <tr key={c.email}>
-                      <td>{c.name}</td>
-                      <td>{c.email}</td>
-                      <td className="font-mono">{c.password}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-            </div>
-          )}
-          {members.skipped.length > 0 && (
-            <ul className="mt-1 list-disc pl-5 text-xs text-slate-500">
-              {members.skipped.map((m) => (
-                <li key={m.name}>
-                  {m.name}: {m.reason}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <p className="text-xs text-slate-500">リストは CallNexus のアプローチリストで絞り込んでから「CTIへ連携」で送ると、ここにカテゴリー別に追加されます。</p>
       </div>
     </Dialog>
   );
