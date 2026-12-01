@@ -5,6 +5,7 @@ import { BarChart3, Users, Workflow, ListChecks, Headphones, FileAudio, Settings
 import { cn } from "@/lib/utils";
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { useTwilio } from "./twilio-provider";
+import { Brand } from "./brand";
 
 // adminOnly のメニューはオペレーター権限では表示しない（ページ側でも管理者以外はリダイレクト）
 const NAV = [
@@ -13,7 +14,7 @@ const NAV = [
   { href: "/lists", label: "リスト管理・割り振り", icon: FolderInput, adminOnly: true },
   { href: "/scripts", label: "スクリプト", icon: Workflow, adminOnly: true },
   { href: "/tasks", label: "発信タスク", icon: ListChecks },
-  { href: "/operator", label: "オペレーター", icon: Headphones },
+  { href: "/operator", label: "通話", icon: Headphones },
   { href: "/records", label: "通話履歴", icon: FileAudio },
   { href: "/usage", label: "利用料金", icon: JapaneseYen },
   { href: "/settings", label: "設定", icon: Settings, adminOnly: true },
@@ -31,12 +32,11 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col border-r border-slate-200 bg-white">
-      <div className="px-5 py-4">
-        <div className="text-base font-bold">📞 AI架電システム</div>
-        <div className="mt-0.5 text-xs text-slate-500">AIハイブリッド × 人間直接 × CRM</div>
+    <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col bg-sidebar text-sidebar-foreground">
+      <div className="border-b border-white/10 px-4 py-4">
+        <Brand className="text-white" sub="AIハイブリッド × 人間直接 × CRM" />
       </div>
-      <nav className="flex-1 space-y-0.5 px-2">
+      <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-3">
         {NAV.filter((n) => !n.adminOnly || user.role === "admin").map((n) => {
           const active = n.href === "/" ? pathname === "/" : pathname.startsWith(n.href);
           const Icon = n.icon;
@@ -45,20 +45,20 @@ export function Sidebar() {
               key={n.href}
               href={n.href}
               className={cn(
-                "flex items-center gap-2 rounded-md px-3 py-2 text-sm",
-                active ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100",
+                "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
+                active ? "bg-sidebar-accent font-semibold text-white" : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-white",
               )}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className={cn("h-4 w-4", active && "text-brand-light")} />
               {n.label}
             </Link>
           );
         })}
       </nav>
-      <div className="border-t px-4 py-3 text-xs">
-        <div className="font-medium">{user.name}</div>
-        <div className="text-slate-500">{user.role === "admin" ? "管理者" : "オペレーター"}</div>
-        <div className="mt-1 flex items-center gap-1 text-slate-500">
+      <div className="border-t border-white/10 px-4 py-3 text-xs">
+        <div className="font-medium text-white">{user.name}</div>
+        <div className="text-sidebar-foreground/70">{user.role === "admin" ? "管理者" : "オペレーター"}</div>
+        <div className="mt-1 flex items-center gap-1 text-sidebar-foreground/70">
           <Circle
             className={cn(
               "h-2.5 w-2.5",
@@ -67,7 +67,7 @@ export function Sidebar() {
           />
           ブラウザ通話: {deviceState === "registered" ? "待受中" : deviceState === "error" ? "エラー" : "準備中"}
         </div>
-        <button onClick={logout} className="mt-2 flex items-center gap-1 text-slate-500 hover:text-slate-900">
+        <button onClick={logout} className="mt-2 flex items-center gap-1 text-sidebar-foreground/70 hover:text-white">
           <LogOut className="h-3.5 w-3.5" />
           ログアウト
         </button>

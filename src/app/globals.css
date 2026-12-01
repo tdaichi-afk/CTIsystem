@@ -1,15 +1,55 @@
 @import "tailwindcss";
 @import "@xyflow/react/dist/style.css";
 
+/*
+ * CallSync デザイントークン
+ * 架電管理（CallNexus）と同じオレンジ基調・暖かいグレーにそろえる。
+ */
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --background: #faf7f4;
+  --foreground: #1f160f;
+  --primary: #ea580c;
+  --primary-hover: #c2410c;
+  --primary-foreground: #ffffff;
+  --sidebar: #1e140d;
+  --sidebar-foreground: #eadcd0;
+  --sidebar-accent: #33231a;
+  --brand-light: #fb923c;
+  --ring: #f97316;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-brand-light: var(--brand-light);
+  --color-ring: var(--ring);
+}
+
+/* 画面全体で使っている slate（青みのグレー）を、CallNexus の暖かいグレーに置き換える */
+@theme {
+  --color-slate-50: #faf7f4;
+  --color-slate-100: #f5efe9;
+  --color-slate-200: #ece3da;
+  --color-slate-300: #e0d4c8;
+  --color-slate-400: #a89a8f;
+  --color-slate-500: #6f6259;
+  --color-slate-600: #5a4d44;
+  --color-slate-700: #44382f;
+  --color-slate-800: #2e231b;
+  --color-slate-900: #1f160f;
+  --color-slate-950: #140d08;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", system-ui, sans-serif;
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
 }
 
 .react-flow__handle {

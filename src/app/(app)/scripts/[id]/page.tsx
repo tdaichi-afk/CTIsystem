@@ -857,7 +857,7 @@ function NodeEditor({
       {node.node_type === "transfer" && (
         <p className="flex items-start gap-1 rounded-md bg-emerald-50 p-2 text-xs text-emerald-800">
           <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          このカードに到達すると、オペレーター画面に「📞 電話を代わる」通知が出ます。保留音の間に誰も代わらなければ自動で終話します。
+          このカードに到達すると、「通話」画面に「📞 電話を代わる」通知が出ます。保留音の間に誰も代わらなければ自動で終話します。
         </p>
       )}
     </div>

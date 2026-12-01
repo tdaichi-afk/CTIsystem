@@ -82,7 +82,7 @@ export function CustomerDrawer({
         await twilio.connectOutbound(j.recordId);
         toast(`${customer.company_name || customer.phone_number} へ発信中…`);
       } else {
-        toast("AI架電を開始しました。オペレーター画面で状況を確認できます。", "success");
+        toast("AI架電を開始しました。「通話」画面で状況を確認できます。", "success");
       }
       setTimeout(load, 1500);
     } catch (e) {

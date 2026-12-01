@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 /* ---------- Button ---------- */
 type Variant = "default" | "secondary" | "outline" | "ghost" | "destructive" | "success";
 const variants: Record<Variant, string> = {
-  default: "bg-slate-900 text-white hover:bg-slate-800",
+  default: "bg-primary text-primary-foreground hover:bg-primary-hover",
   secondary: "bg-slate-100 text-slate-900 hover:bg-slate-200",
   outline: "border border-slate-300 bg-white hover:bg-slate-50",
   ghost: "hover:bg-slate-100",
@@ -43,7 +43,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
     <input
       ref={ref}
       className={cn(
-        "h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-slate-500 focus:ring-2 focus:ring-slate-200",
+        "h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100",
         className,
       )}
       {...props}
@@ -55,7 +55,7 @@ export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<H
   return (
     <textarea
       className={cn(
-        "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-slate-500 focus:ring-2 focus:ring-slate-200",
+        "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100",
         className,
       )}
       {...props}
@@ -67,7 +67,7 @@ export function Select({ className, ...props }: React.SelectHTMLAttributes<HTMLS
   return (
     <select
       className={cn(
-        "h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm outline-none focus:border-slate-500",
+        "h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm outline-none focus:border-orange-400",
         className,
       )}
       {...props}
@@ -109,7 +109,7 @@ export function Switch({
       onClick={() => onChange(!checked)}
       className="inline-flex items-center gap-2 disabled:opacity-50"
     >
-      <span className={cn("relative h-6 w-11 rounded-full transition-colors", checked ? "bg-emerald-500" : "bg-slate-300")}>
+      <span className={cn("relative h-6 w-11 rounded-full transition-colors", checked ? "bg-primary" : "bg-slate-300")}>
         <span
           className={cn(
             "absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform",
@@ -168,7 +168,7 @@ export function Tabs<T extends string>({
           onClick={() => onChange(it.value)}
           className={cn(
             "-mb-px border-b-2 px-3 py-2 text-sm transition-colors",
-            value === it.value ? "border-slate-900 font-semibold text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800",
+            value === it.value ? "border-primary font-semibold text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800",
           )}
         >
           {it.label}
