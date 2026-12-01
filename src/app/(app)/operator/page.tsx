@@ -177,7 +177,7 @@ export default function OperatorPage() {
     <div>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3 shadow-sm">
         <div className="flex items-center gap-4">
-          <h1 className="text-lg font-bold">オペレーター通話モニター</h1>
+          <h1 className="text-lg font-bold">通話</h1>
           <Badge
             className={cn(
               me.status === "talking" ? "bg-rose-100 text-rose-800" : me.status === "ringing" ? "bg-amber-100 text-amber-800" : me.status === "idle" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600",

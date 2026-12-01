@@ -3,6 +3,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { Button, Card, Field, Input } from "@/components/ui";
+import { Brand } from "@/components/brand";
 
 const REASONS: Record<string, string> = {
   expired: "アカウントの有効期限が切れています。管理者に延長を依頼してください。",
@@ -42,8 +43,8 @@ function LoginForm() {
   }
 
   return (
-    <Card className="w-full max-w-sm p-6">
-      <h1 className="text-lg font-bold">📞 AI架電システム</h1>
+    <Card className="relative w-full max-w-sm p-6 shadow-xl">
+      <Brand className="mb-4" />
       <p className="mb-5 text-sm text-slate-500">ログインしてください</p>
       <form onSubmit={submit} className="space-y-4">
         <Field label="メールアドレス">
@@ -63,7 +64,9 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-sidebar p-4">
+      <div className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-brand-light/25 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-32 -left-16 h-96 w-96 rounded-full bg-orange-500/10 blur-3xl" />
       <Suspense>
         <LoginForm />
       </Suspense>
