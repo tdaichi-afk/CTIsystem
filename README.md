@@ -55,7 +55,7 @@ cp .env.example .env   # 値を埋める
 
 ### 2. Supabase
 
-1. プロジェクトを作成し、SQL Editor で `supabase/migrations/` の SQL を番号順（`0001_init.sql` → `0002_call_lists.sql` → `0003_callnexus_sync.sql` → `0004_usage_fee.sql`）に実行（または `supabase db push`）
+1. プロジェクトを作成し、SQL Editor で `supabase/migrations/` の SQL を番号順（`0001_init.sql` → `0002_call_lists.sql` → `0003_callnexus_sync.sql` → `0004_usage_fee.sql` → `0005_script_brushup.sql`）に実行（または `supabase db push`）
 2. Authentication → Providers で Email を有効化（サインアップは無効化推奨）
 3. Authentication → Users から最初のユーザーを作成 → **最初の1人は自動で管理者**になります。以降のオペレーターはアプリの「設定」から追加します
 4. `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` を `.env` に設定
@@ -71,7 +71,8 @@ cp .env.example .env   # 値を埋める
 ### 4. 音声・AI
 
 - `ELEVENLABS_API_KEY`: ボイス一覧（クローン音声含む）と TTS（`eleven_multilingual_v2`、`ulaw_8000`）
-- `DEEPGRAM_API_KEY`: リアルタイム文字起こし（nova-2 / 日本語）。WebSocket API を直接利用
+- 音声認識（リアルタイム文字起こし・日本語）: 既定は **ElevenLabs Scribe**（`STT_PROVIDER=elevenlabs`、`server/` に `ELEVENLABS_API_KEY` が必要。音声の読み上げと同じキー）。モデルは `ELEVENLABS_STT_MODEL`（既定 `scribe_v3_live`。話の内容から話し終わりを予測する。`scribe_v2_realtime` にすると無音の長さで区切る）、無音で区切る秒数は `ELEVENLABS_VAD_SILENCE_SECS`（既定 0.4）。電話の音声（8kHz μ-law）をそのまま 0.1 秒ずつ送り、スクリプトの反応ルート・よくある質問のキーワード（最大50語）を「聞き取りやすくする言葉」（keyterms）として渡します。音声は米国で処理されます（地域を変えるときは `ELEVENLABS_STT_URL`）
+- `DEEPGRAM_API_KEY`（任意・予備）: ElevenLabs に接続できない・始められないときに自動で切り替える先。`STT_PROVIDER=deepgram` で最初から Deepgram にもできます。モデルは `DEEPGRAM_MODEL`（既定 `nova-3`、接続できなければ nova-2）
 - `ANTHROPIC_API_KEY`: 分岐判定（キーワードで決まらない時のみ）と終話後要約。モデルは `ANTHROPIC_MODEL`（既定 `claude-haiku-5-5`）
 
 ### 5. 起動（開発）
@@ -86,7 +87,7 @@ Twilio から届くように、ngrok 等で 3000 と 8080 を公開し、`NEXT_P
 ### 6. デプロイ
 
 - **Web**: Vercel 等。環境変数は `.env.example` の全項目
-- **server/**: 常時起動できる環境（Fly.io / Railway / Cloud Run の min-instances=1 / VPS）。`server/Dockerfile` を利用できます。必要な環境変数: Supabase（URL・service role）、Twilio（SID・Token・番号・BYOC）、`DEEPGRAM_API_KEY`、`ANTHROPIC_API_KEY`、`NEXT_PUBLIC_APP_URL`、`PORT`。ダイヤラーを止めたいインスタンスは `DISABLE_DIALER=true`
+- **server/**: 常時起動できる環境（Fly.io / Railway / Cloud Run の min-instances=1 / VPS）。`server/Dockerfile` を利用できます。必要な環境変数: Supabase（URL・service role）、Twilio（SID・Token・番号・BYOC）、`ELEVENLABS_API_KEY`（音声認識）、`DEEPGRAM_API_KEY`（任意・予備）、`ANTHROPIC_API_KEY`、`NEXT_PUBLIC_APP_URL`、`PORT`。ダイヤラーを止めたいインスタンスは `DISABLE_DIALER=true`
 - ダイヤラーは1インスタンスで動かしてください（複数起動してもリード確保は排他ですが、同時発信数の計算が重複します）
 
 ---
@@ -101,6 +102,28 @@ Twilio から届くように、ngrok 等で 3000 と 8080 を公開し、`NEXT_P
 6. **通話履歴**（/records）: 条件で絞り込み → 録音再生・CSV 一括ダウンロード・「この条件で再架電タスクを作成」
 
 権限: オペレーターには「スクリプト」「設定」「リスト管理」は表示されず（URL を直接開いてもダッシュボードへ戻ります）、「発信タスク」は自分に割り振られたもの（1人用は担当者本人、グループは所属メンバー）だけが表示されます。DB の RLS でも同じ制限をかけています。
+
+### AIスクリプトブラッシュアップ
+
+スクリプト編集画面の「✨ AIスクリプトブラッシュアップ」で、過去の通話の文字起こしを AI（Claude）が分析し、改善案を作ります。目的は「アポを増やす」「人が対応する範囲を減らす」の2つです。
+
+- 分析する通話: そのスクリプトで AI ハイブリッド架電し、つながって相手が話した通話（直近30／60／90／180日）。オペレーターが代わった通話・アポになった通話・AI 対応中に切られた通話を優先して読みます（5件以上必要）
+- 改善案の種類: よくある質問の追加（オペレーターが毎回同じように答えていた質問を録音の回答にする）、分岐の追加（当てはまる分岐がなかった反応に新しいルートやカードを作る）、切り返しの追加、キーワードの追加（取りこぼしていた言い回し）、セリフの修正
+- 断り文句への切り返し: 既存のお断りルートに、1回だけの切り返しカードを入れます。もう一度断られたら元の行き先（終話など）へ進みます。「二度とかけないで」「迷惑」などのはっきりしたお断りは、切り返さずに元の行き先へ進むルート（強制割込）が自動で付きます
+- アポ獲得まで録音で進める流れ: 前向きな反応のあと「日程の打診（今週／来週などの2択）→ 時間帯 → 日程の確定（終話・結果「アポ」を記録）」のカードをつなげて提案します。流れのカードでは、想定外の返事はオペレーターへ代わります。録音の途中でも、オペレーターはいつでも「📞 電話を代わる」で代われます
+- 商談日時の自動記録: 結果が「アポ」になった通話は、終話後に AI（`ANTHROPIC_MODEL`）が文字起こしから商談日時を読み取り、通話記録（`appointment_at` / `appointment_note`）に保存します。通話履歴・顧客の履歴・通話履歴 CSV に「商談日時」として表示し、CallNexus へ送るときは会話内容の先頭に「商談日時: …」と入れます
+- 回答に使う事実は、スクリプトとオペレーターが実際に話した内容だけを使います。それ以外の事実が必要なものは「要事実確認」と表示し、セリフに【要確認：○○】と入ります
+- 改善案は自動では反映されません（反映するかは人が選びます）。選んで「スクリプトに反映」→ 内容を確認して「保存」→「🎙 全カードの音声を一括作成」の順で使います
+- 分析は数分かかり、画面を閉じても続きます。結果はスクリプトごとに保存され、次に開いたときにも表示されます（`script_brushup_runs`、管理者のみ閲覧可）
+- 料金: 1回の分析で Claude Opus 5.5 に通話記録を最大約15万文字渡します（目安 1回 100〜200円程度。通話が少なければもっと安くなります）。モデルは `ANTHROPIC_BRUSHUP_MODEL`、渡す量は `BRUSHUP_MAX_CHARS` で変えられます
+
+### 分岐をテスト
+
+スクリプト編集画面の「分岐をテスト」で、お客様の返事を文字で入れると、通話中と同じ順番（よくある質問 → 反応ルートのキーワード → AI の判定 → 想定外の行き先）で判定し、次に流れるカードと、どのキーワード・判定で決まったかを表示します。編集中（未保存）の内容で試せ、音声は流れず何も保存しません。「録音の途中にかぶせて話した場合」も試せます。
+
+### 録音中の返事
+
+割り込みを許可していないカードの録音中にお客様が話した言葉は、捨てずに残します。録音を流している間に判定を始めておき、流し終わったらすぐ次のカードへ進みます（強制割込のルートは録音を止めてすぐ進みます）。
 
 ### 利用料金
 

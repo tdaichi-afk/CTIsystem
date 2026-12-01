@@ -9,7 +9,7 @@ import { AudioPlayer } from "@/components/audio-player";
 import { TranscriptView } from "@/components/transcript-view";
 import { CreateTaskDialog } from "@/components/create-task-dialog";
 import { AI_MODE_LABELS, CONNECTION_LABELS, END_REASON_LABELS, HANDOFF_LABELS, RESULT_STATUSES, STATUS_LABELS } from "@/lib/constants";
-import { formatDateTime, formatDuration, formatYen } from "@/lib/utils";
+import { formatAppointment, formatDateTime, formatDuration, formatYen } from "@/lib/utils";
 import type { AppUser, CallRecord, CallTask } from "@/lib/types";
 
 const PAGE_SIZE = 50;
@@ -257,6 +257,12 @@ export default function RecordsPage() {
               </div>
             </div>
             <AudioPlayer storageRef={detail.recording_url} />
+            {(detail.appointment_at || detail.appointment_note) && (
+              <div className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-900">
+                <div className="mb-1 text-xs font-semibold text-emerald-700">商談日時（通話から自動で読み取り）</div>
+                {formatAppointment(detail.appointment_at, detail.appointment_note)}
+              </div>
+            )}
             {detail.ai_summary && (
               <div className="whitespace-pre-wrap rounded-md bg-slate-50 p-3 text-sm">
                 <div className="mb-1 text-xs font-semibold text-slate-500">AI要約</div>

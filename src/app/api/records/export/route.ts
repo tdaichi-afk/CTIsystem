@@ -3,7 +3,7 @@ import { getAdminSupabase } from "@/lib/supabase/admin";
 import { applyRecordFilters, fetchAll, recordFiltersFromSearchParams } from "@/lib/filters";
 import { toCsvWithBom } from "@/lib/csv";
 import { AI_MODE_LABELS, CONNECTION_LABELS, END_REASON_LABELS, HANDOFF_LABELS, STATUS_LABELS } from "@/lib/constants";
-import { formatDateTime } from "@/lib/utils";
+import { formatAppointment, formatDateTime } from "@/lib/utils";
 import type { CallRecord } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
   const headers = [
     "発信日時", "終了日時", "タスク名", "架電モード", "会社名", "電話番号", "担当オペレーター", "回線",
     "接続状況", "終了理由", "引き継ぎ", "結果ステータス", "フォロー", "通話秒数", "オペレーター通話秒数",
-    "利用料金(円)", "AI要約", "オペレーターメモ", "文字起こし", "録音",
+    "利用料金(円)", "商談日時", "AI要約", "オペレーターメモ", "文字起こし", "録音",
   ];
   const rows = records.map((r) => [
     formatDateTime(r.started_at),
@@ -48,6 +48,7 @@ export async function GET(req: Request) {
     r.duration_sec,
     r.operator_talk_sec,
     r.estimated_cost_jpy,
+    formatAppointment(r.appointment_at, r.appointment_note),
     r.ai_summary ?? "",
     r.operator_memo ?? "",
     (r.transcript_full ?? []).map((t) => `[${t.role}] ${t.text}`).join(" / "),

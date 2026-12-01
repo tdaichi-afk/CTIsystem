@@ -1,7 +1,7 @@
 import type { Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { appendTranscript, db } from "./supabase.js";
-import { DeepgramStream, type DgTranscript } from "./deepgram.js";
+import { createStt, pickKeyterms, type SttStream, type SttTranscript as DgTranscript } from "./stt.js";
 import { CallBroadcaster } from "./realtime.js";
 import { classifyWithClaude, isRobotPhrase, matchExit, matchFaq, type ScriptExit, type ScriptFaq } from "./branching.js";
 import { hangupCall } from "./twilio.js";
@@ -54,6 +54,8 @@ const CHUNK_BYTES = 3200;
 /* AIハイブリッド通話セッション（双方向 <Connect><Stream>）               */
 /* ------------------------------------------------------------------ */
 
+type Judgement = { kind: "faq"; faq: ScriptFaq } | { kind: "exit"; exit: ScriptExit } | null;
+
 class AiCallSession {
   private streamSid = "";
   private callSid = "";
@@ -78,15 +80,18 @@ class AiCallSession {
   private startedAt = Date.now();
   private utteranceStartAt: number | null = null;
   private finalBuffer = "";
+  /** 割り込み不可の録音を流している間に聞こえた言葉（録音が終わったらすぐ判定する） */
+  private heardWhilePlaying = "";
+  private preJudge: { node: ScriptNode; text: string; result: Promise<Judgement> } | null = null;
   private noResponseTimer: NodeJS.Timeout | null = null;
   private aiLimitTimer: NodeJS.Timeout | null = null;
   private totalLimitTimer: NodeJS.Timeout | null = null;
-  private dg: DeepgramStream;
+  private dg: SttStream;
   private bc: CallBroadcaster | null = null;
   private endedByUs = false;
 
   constructor(private readonly ws: WebSocket) {
-    this.dg = new DeepgramStream({
+    this.dg = createStt({
       onTranscript: (t) => this.onTranscript(t),
       onUtteranceEnd: () => this.flushUtterance(),
       onSpeechStarted: () => {
@@ -101,7 +106,7 @@ class AiCallSession {
     this.recordId = msg.customParameters?.recordId ?? "";
     this.startedAt = Date.now();
     this.bc = new CallBroadcaster(this.recordId);
-    this.dg.connect();
+    // 音声認識はスクリプトを読み込んでからつなぐ（それまでの音声はためておく）
 
     const { data: rec } = await db.from("call_records").select("id, task_id, script_id").eq("id", this.recordId).maybeSingle();
     if (!rec) {
@@ -123,6 +128,13 @@ class AiCallSession {
     this.settings = { ...this.settings, ...(script?.settings ?? {}) };
     for (const n of (nodes ?? []) as ScriptNode[]) this.nodes.set(n.id, n);
     this.faqs = (faqs ?? []) as ScriptFaq[];
+    // スクリプトのキーワード（料金・会社名など）を聞き取りやすくする
+    this.dg.connect(
+      pickKeyterms([
+        ...[...this.nodes.values()].flatMap((n) => (n.exits ?? []).flatMap((e) => e.keywords ?? [])),
+        ...this.faqs.flatMap((f) => f.keywords ?? []),
+      ]),
+    );
 
     this.aiLimitTimer = setTimeout(() => {
       if (this.state !== "transferring" && this.state !== "ending") {
@@ -176,6 +188,7 @@ class AiCallSession {
     this.playingKind = "node";
     this.playingFaq = null;
     this.state = "playing";
+    this.resetHeard();
     this.lastAiLine = node.transcript_text;
     void appendTranscript(this.recordId, { role: "ai", text: node.transcript_text, node_id: node.id });
     this.bc?.send("node", { nodeId: node.id, name: node.name, nodeType: node.node_type });
@@ -199,6 +212,7 @@ class AiCallSession {
     this.playingKind = "faq";
     this.playingFaq = faq;
     this.state = "playing";
+    this.resetHeard();
     this.lastAiLine = faq.transcript_text;
     void appendTranscript(this.recordId, { role: "ai", text: faq.transcript_text });
     this.bc?.send("node", { faqId: faq.id, name: faq.title, nodeType: "faq" });
@@ -238,7 +252,17 @@ class AiCallSession {
   private listen() {
     if (this.state === "ending" || this.state === "transferring") return;
     this.state = "listening";
+    // 録音中に返事があったなら、待たずにその言葉で次へ進む
+    if (this.heardWhilePlaying && this.current) {
+      void this.decideHeard(this.current);
+      return;
+    }
     this.armNoResponseTimer();
+  }
+
+  private resetHeard() {
+    this.heardWhilePlaying = "";
+    this.preJudge = null;
   }
 
   private armNoResponseTimer() {
@@ -314,31 +338,59 @@ class AiCallSession {
 
   private async decide(text: string) {
     if (!this.current || this.state === "ending" || this.state === "transferring" || this.state === "deciding") return;
-    // 再生中（バージイン不可）は強制割込ルートのみ判定
     if (this.state === "playing") {
+      // 再生中（割り込み不可）は強制割込ルートだけすぐ判定する
       const forced = matchExit(text, this.current.exits, { forceOnly: true });
       if (forced) return this.gotoExit(forced);
+      // それ以外は捨てずに残し、録音を流している間に判定を始めておく（録音が終わったらすぐ次へ）
+      if (this.playingKind === "node") {
+        this.heardWhilePlaying = `${this.heardWhilePlaying}${text}`;
+        const node = this.current;
+        this.preJudge = { node, text: this.heardWhilePlaying, result: this.judge(node, this.heardWhilePlaying) };
+      }
       return;
     }
     const node = this.current;
-    const faq = matchFaq(text, this.faqs);
-    if (faq) return this.playFaq(faq);
-    const exit = matchExit(text, node.exits);
-    if (exit) return this.gotoExit(exit);
-
     this.state = "deciding";
-    const res = await classifyWithClaude(text, this.lastAiLine, node.exits, this.faqs);
+    const res = await this.judge(node, text);
     if (this.state !== "deciding" || this.current !== node) return;
+    this.applyJudgement(node, res);
+  }
+
+  /** 録音中に聞こえた言葉で判定する（判定は録音中に始めているので、待ち時間はほぼない） */
+  private async decideHeard(node: ScriptNode) {
+    const text = this.heardWhilePlaying;
+    const pre = this.preJudge;
+    this.resetHeard();
+    this.state = "deciding";
+    const res = pre && pre.node === node && pre.text === text ? await pre.result : await this.judge(node, text);
+    if (this.state !== "deciding" || this.current !== node) return;
+    this.applyJudgement(node, res);
+  }
+
+  /** 発話がどこに当てはまるか（よくある質問 → キーワード → AI の順） */
+  private async judge(node: ScriptNode, text: string): Promise<Judgement> {
+    const faq = matchFaq(text, this.faqs);
+    if (faq) return { kind: "faq", faq };
+    const exit = matchExit(text, node.exits);
+    if (exit) return { kind: "exit", exit };
+    const res = await classifyWithClaude(text, this.lastAiLine, node.exits, this.faqs);
     if (res?.kind === "faq") {
       const f = this.faqs.find((x) => x.id === res.id);
-      if (f) return this.playFaq(f);
+      if (f) return { kind: "faq", faq: f };
     }
     if (res?.kind === "exit") {
       const e = node.exits.find((x) => x.id === res.id);
-      if (e) return this.gotoExit(e);
+      if (e) return { kind: "exit", exit: e };
     }
+    return null;
+  }
+
+  private applyJudgement(node: ScriptNode, res: Judgement) {
+    if (res?.kind === "faq") return this.playFaq(res.faq);
+    if (res?.kind === "exit") return this.gotoExit(res.exit);
     const fb = node.fallback_node_id && this.nodes.get(node.fallback_node_id);
-    if (fb) return this.playNode(fb);
+    if (fb) return void this.playNode(fb);
     this.state = "listening";
     this.armNoResponseTimer();
   }
@@ -417,7 +469,7 @@ class AiCallSession {
 class MonitorSession {
   private recordId = "";
   private bc: CallBroadcaster | null = null;
-  private streams: Record<"inbound" | "outbound", { dg: DeepgramStream; role: "customer" | "operator"; buf: string }> | null = null;
+  private streams: Record<"inbound" | "outbound", { dg: SttStream; role: "customer" | "operator"; buf: string }> | null = null;
 
   start(msg: NonNullable<TwilioMessage["start"]>) {
     this.recordId = msg.customParameters?.recordId ?? "";
@@ -428,7 +480,7 @@ class MonitorSession {
       const s = {
         role,
         buf: "",
-        dg: new DeepgramStream({
+        dg: createStt({
           onTranscript: (t) => {
             if (t.text) this.bc?.send("interim", { role, text: s.buf + t.text, final: t.isFinal });
             if (t.isFinal && t.text) s.buf += t.text;

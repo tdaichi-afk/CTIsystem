@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { saveAppointmentFromTranscript } from "@/lib/appointment";
 import { requireUser } from "@/lib/auth";
 import { getAdminSupabase } from "@/lib/supabase/admin";
 import { RESULT_STATUSES, STATUS_LABELS, type ResultStatus } from "@/lib/constants";
@@ -34,6 +35,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       ...(memoLine ? { memo: [memoLine, customer?.memo ?? ""].filter(Boolean).join("\n") } : {}),
     })
     .eq("id", rec.customer_id);
+
+  // 終話後にアポにしたときは、商談日時を文字起こしから読み取る（通話中の登録は終話時の処理で行う）
+  if (b.resultStatus === "appointment" && !b.callActive) after(() => saveAppointmentFromTranscript(db, id));
 
   // 通話中の登録ならステータスは通話終了時に戻す
   if (!b.callActive) await db.from("users").update({ status: "idle" }).eq("id", auth.user.id).eq("is_checked_in", true);
